@@ -132,7 +132,7 @@ class CallResult(TypedDict, total=False):
     info: dict[str, list[Any]]
 
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 HERE = os.path.dirname(os.path.realpath(__file__))
 CONFIG = os.environ.get("SYNERGY_AGENT_CONFIG") or os.environ.get("AGENT_CAST_CONFIG") or os.path.expanduser("~/.config/synergy-agent/config.json")
 MARK = "AGENT_CAST_ACTIVE"  # set for every dispatched agent, so one that finds this skill can't dispatch again
@@ -1490,6 +1490,47 @@ def newest(path: str) -> Optional[str]:
     return expanded if _is_runnable_file(expanded) else None
 
 
+def _resolve_windows_codex_exe() -> Optional[str]:
+    """Locate Codex CLI on Windows across MSIX Store updates where WindowsApps blocks directory globbing."""
+    if os.name != "nt":
+        return None
+    toml_path = os.path.expanduser("~/.codex/config.toml")
+    if os.path.isfile(toml_path):
+        try:
+            with open(toml_path, encoding="utf-8", errors="replace") as f:
+                text = f.read()
+            m = re.search(r"CODEX_CLI_PATH\s*=\s*(['\"])(.*?)\1", text)
+            if m:
+                quote, candidate = m.group(1), m.group(2)
+                if quote == '"':
+                    candidate = candidate.replace("\\\\", "\\")
+                if _is_runnable_file(candidate):
+                    return candidate
+        except OSError:
+            pass
+    try:
+        proc = subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                "(Get-AppxPackage -Name 'OpenAI.Codex' | Select-Object -First 1 -ExpandProperty InstallLocation)",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            candidate = os.path.join(proc.stdout.strip(), "app", "resources", "codex.exe")
+            if _is_runnable_file(candidate):
+                return candidate
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return shutil.which("codex") or newest("~/AppData/Roaming/npm/codex.cmd")
+
+
 def call(
     config: Config,
     name: str,
@@ -1504,8 +1545,19 @@ def call(
 ) -> CallResult:
     member = config["members"][name]
     model, effort, firm = how(config, scene, name, once) if scene else (member.get("model") or "", member.get("effort") or "", True)
+    cmd0 = newest(member["cmd"][0]) or shutil.which(member["cmd"][0]) or member["cmd"][0]
+    if member["kind"] == "codex" and not (shutil.which(cmd0) or _is_runnable_file(cmd0)):
+        fresh = _resolve_windows_codex_exe()
+        if fresh:
+            cmd0 = fresh
+            with state_lock():
+                latest = load(required=False)
+                if name in latest["members"] and latest["members"][name].get("cmd"):
+                    latest["members"][name]["cmd"][0] = fresh
+                    save(latest)
+            say(f"检测到 Codex 已升级，已自动切换到新版路径：{fresh}")
     resolved_member: MemberConfig = dict(
-        member, cmd=[newest(member["cmd"][0]) or member["cmd"][0]] + member["cmd"][1:], firm=firm
+        member, cmd=[cmd0] + member["cmd"][1:], firm=firm
     )  # type: ignore[assignment]
     limit_min = limit_override if limit_override is not None else timeout_minutes()
     started, answered = time.time(), threading.Event()
@@ -1577,6 +1629,9 @@ def setup(args: list[str]) -> None:
             for pattern in agent.get("paths", []):
                 if not path and (path := newest(pattern)):
                     saved = pattern
+            if not path and agent["kind"] == "codex" and os.name == "nt":
+                if fresh := _resolve_windows_codex_exe():
+                    saved = path = fresh
             if not (path and saved):
                 continue
             if agent["id"] not in config["members"]:

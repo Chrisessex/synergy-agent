@@ -1,11 +1,18 @@
 # synergy-agent（CFO 专属多模型协同）迭代路线图
 
-## 当前正式版本：`v2.0`（`main` 分支）
+## 当前正式版本：`v2.1`（`main` 分支）
 
-- **稳定回退基线**：`v1.0-cfo-baseline`（`5 通用 + 3 CFO` 场景 + GPT 8 场景模型分档与确认规则）。
+- **稳定回退基线**：`v1.0-cfo-baseline`、`v2.0`
 - **定位**：留在 Antigravity（Gemini 主控幕僚长）内，以轻量化 Skill 方式按需调度本机 Codex（GPT）与 DeepSeek Harness（OpenCodeGo `DeepSeek V4.1 Flash 1214`）。
 - **场景底座**：5 个通用非代码场景（`plan` / `check` / `work` / `review` / `ask`）+ 3 个 CFO 专属场景（`fin-model` / `policy-audit` / `research-check`）。
 - **模型分档与确认机制**：已写入三层分工路由（DeepSeek 省额度快跑 + GPT 精锐把关，复杂视觉可选 `gpt-6.1-terra`），并在 `SKILL.md` 与 `GEMINI.md` 中固化「纯点名触发 + 派活前先报推荐成员/模型与深度供用户确认」。
+
+---
+
+## v2.1 修复：Windows Codex 桌面端自动升级免维护自愈
+
+- **解决痛点**：Microsoft Store 版 Codex Desktop 每次自动更新后会变更 `WindowsApps\OpenAI.Codex_<版本号>` 路径，导致旧配置失效。
+- **自动自愈机制**：`cast.py` 新增 `_resolve_windows_codex_exe()`，在 `call()` 与 `setup()` 时优先读取 `~/.codex/config.toml` 的 `CODEX_CLI_PATH`，并兜底通过 `Get-AppxPackage OpenAI.Codex` 自动定位最新 `codex.exe` 并静默回写 `config.json`，从此无需用户或助手手动重跑 `setup` 或修改 Skill。
 
 ---
 
