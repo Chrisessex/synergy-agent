@@ -132,7 +132,7 @@ class CallResult(TypedDict, total=False):
     info: dict[str, list[Any]]
 
 
-VERSION = "0.1.0"
+VERSION = "2.0.0"
 HERE = os.path.dirname(os.path.realpath(__file__))
 CONFIG = os.environ.get("AGENT_CAST_CONFIG") or os.path.expanduser("~/.config/agent-cast/config.json")
 MARK = "AGENT_CAST_ACTIVE"  # set for every dispatched agent, so one that finds this skill can't dispatch again

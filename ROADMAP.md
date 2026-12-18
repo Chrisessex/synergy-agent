@@ -1,14 +1,15 @@
 # agent-cast（CFO 专属多模型协同）迭代路线图
 
-## 当前稳定基线：`v1.0-cfo-baseline`
+## 当前正式版本：`v2.0`（`main` 分支）
 
-- **定位**：留在 Antigravity（Gemini 主控幕僚长）内，以轻量化 Skill 方式按需调度本机 Codex（GPT）。
+- **稳定回退基线**：`v1.0-cfo-baseline`（`5 通用 + 3 CFO` 场景 + GPT 8 场景模型分档与确认规则）。
+- **定位**：留在 Antigravity（Gemini 主控幕僚长）内，以轻量化 Skill 方式按需调度本机 Codex（GPT）与 DeepSeek Harness（OpenCodeGo `DeepSeek V4.1 Flash 1214`）。
 - **场景底座**：5 个通用非代码场景（`plan` / `check` / `work` / `review` / `ask`）+ 3 个 CFO 专属场景（`fin-model` / `policy-audit` / `research-check`）。
-- **模型分档与确认机制**：已写入 8 场景 GPT 默认模型与深度基准（`gpt-6.3-astra` / `gpt-6.2-sol`，复杂视觉可选 `gpt-6.1-terra`），并在 `SKILL.md` 与 `GEMINI.md` 中固化「纯点名触发 + 派活前先报推荐模型与深度供用户确认」。
+- **模型分档与确认机制**：已写入三层分工路由（DeepSeek 省额度快跑 + GPT 精锐把关，复杂视觉可选 `gpt-6.1-terra`），并在 `SKILL.md` 与 `GEMINI.md` 中固化「纯点名触发 + 派活前先报推荐成员/模型与深度供用户确认」。
 
 ---
 
-## Update 1：后台任务实时进度可视化（工作台 / 弹窗）— ✅ 试用开发已完成（位于 `dev/updates` 分支）
+## Update 1：后台任务实时进度可视化（工作台 / 弹窗）— ✅ 已正式合入 `main`（`v2.0`）
 
 ### 已落地实现
 - **`cast.py` 运行态追踪**：每次 `cast.py run` 自动向 `~/.config/agent-cast/runs/<run_id>.json` 写入运行元数据（状态、PID、场景、成员、模型、深度、开始时间、任务摘要、日志路径），并在结束/报错/触发护栏时实时回写（最多保留最新 50 条）。
@@ -16,7 +17,7 @@
 
 ---
 
-## Update 2：引入 DeepSeek Harness（OpenCodeGo `deepseek-v4.1-flash` / V4.1 Flash 1214）分层省额度 — ✅ 试用开发已完成（位于 `dev/updates` 分支）
+## Update 2：引入 DeepSeek Harness（OpenCodeGo `deepseek-v4.1-flash` / V4.1 Flash 1214）分层省额度 — ✅ 已正式合入 `main`（`v2.0`）
 
 ### 已落地实现
 1. **打通本机 `dsh --profile acp` 的 OpenCodeGo 模型通道**：在 `~/.dsh/profiles/acp/cordis.patch.yml` 接入 `opencodego`（`DeepSeek V4.1 Flash 1214`，`deepseek-v4.1-flash`），复用 `~/.dsh/.credentials.yaml` 现有凭据并通过 `cast.py test dsh` 读写实测。
