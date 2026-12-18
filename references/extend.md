@@ -1,6 +1,6 @@
 # 接入新 Agent、自定义场景与二次开发
 
-配置存在 `~/.config/agent-cast/config.json`（可用环境变量 `AGENT_CAST_CONFIG` 指定其他路径），所有助手共用一份，里面不存任何密钥。
+配置存在 `~/.config/synergy-agent/config.json`（可用环境变量 `SYNERGY_AGENT_CONFIG` 指定其他路径，兼容 `AGENT_CAST_CONFIG`），所有助手共用一份，里面不存任何密钥。
 
 ## 成员是一条启动命令，不是固定模型
 
@@ -31,7 +31,7 @@ cast.py member <名字> <codex|claude|agy|zcode|openclaw|acp> [--] <启动命令
 
 ## 自定义场景
 
-内置场景在 `scenes/` 目录。自己加的场景放在 `~/.config/agent-cast/scenes/`，这样升级 skill 时不会被覆盖；和内置场景同名时，优先使用你自己的版本。
+内置场景在 `scenes/` 目录。自己加的场景放在 `~/.config/synergy-agent/scenes/`，这样升级 skill 时不会被覆盖；和内置场景同名时，优先使用你自己的版本。
 
 文件名就是场景名（小写字母、数字、连字符），格式如下：
 

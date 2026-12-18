@@ -17,7 +17,7 @@ run 先打印对方的最终回答，再打印后续处理提示，最后一行�
 退出码：0 完成；1 调用参数有误，或被护栏拦下（目录不干净、轮数用完）；2 没拿到回答，或该成员刚失败过、未通过测试；
 3 执行完发现护栏被触发（先看它改了什么，再决定结果能不能用）；4 还没初始化；5 在被派出的子助手里调用。
 
-场景是带配置的 Markdown 文件（scenes/*.md，自定义的放 ~/.config/agent-cast/scenes/）。成员是一条启动命令，不是固定模型：
+场景是带配置的 Markdown 文件（scenes/*.md，自定义的放 ~/.config/synergy-agent/scenes/）。成员是一条启动命令，不是固定模型：
 同一个命令行工具可以通过 --env-file 接入其他模型，配置文件里不存任何密钥。
 """
 from __future__ import annotations
@@ -134,7 +134,7 @@ class CallResult(TypedDict, total=False):
 
 VERSION = "2.0.0"
 HERE = os.path.dirname(os.path.realpath(__file__))
-CONFIG = os.environ.get("AGENT_CAST_CONFIG") or os.path.expanduser("~/.config/agent-cast/config.json")
+CONFIG = os.environ.get("SYNERGY_AGENT_CONFIG") or os.environ.get("AGENT_CAST_CONFIG") or os.path.expanduser("~/.config/synergy-agent/config.json")
 MARK = "AGENT_CAST_ACTIVE"  # set for every dispatched agent, so one that finds this skill can't dispatch again
 MINUTES = float(os.environ.get("AGENT_CAST_TIMEOUT", "60"))
 RETRY_COOLDOWN = float(os.environ.get("AGENT_CAST_RETRY_COOLDOWN", "300"))
@@ -181,7 +181,7 @@ def say(message: str) -> None:
 # ---------- paths & state ----------
 
 def config_path() -> str:
-    return os.environ.get("AGENT_CAST_CONFIG") or CONFIG
+    return os.environ.get("SYNERGY_AGENT_CONFIG") or os.environ.get("AGENT_CAST_CONFIG") or CONFIG
 
 
 def state_path() -> str:
@@ -227,7 +227,7 @@ def _write_run_meta(run_id: str, data: dict[str, Any]) -> None:
 def _monitor_port(explicit: Optional[int] = None) -> int:
     if explicit is not None:
         return explicit
-    raw = os.environ.get("AGENT_CAST_MONITOR_PORT", "")
+    raw = os.environ.get("SYNERGY_AGENT_MONITOR_PORT") or os.environ.get("AGENT_CAST_MONITOR_PORT", "")
     try:
         val = int(raw)
         if 1024 <= val <= 65535:
@@ -254,7 +254,7 @@ def ensure_monitor_open(
     open_window: bool = True,
     respect_no_ui: bool = True,
 ) -> Optional[str]:
-    if respect_no_ui and os.environ.get("AGENT_CAST_NO_UI") == "1":
+    if respect_no_ui and (os.environ.get("SYNERGY_AGENT_NO_UI") == "1" or os.environ.get("AGENT_CAST_NO_UI") == "1"):
         return None
     target_port = _monitor_port(port)
     url = f"http://127.0.0.1:{target_port}/"
@@ -1384,7 +1384,7 @@ def call_acp(
             {
                 "protocolVersion": 1,
                 "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False},
-                "clientInfo": {"name": "agent-cast", "version": VERSION},
+                "clientInfo": {"name": "synergy-agent", "version": VERSION},
             },
         )
         where = {"cwd": folder, "mcpServers": []}
@@ -2220,7 +2220,7 @@ def main() -> None:
             except (OSError, ValueError):
                 pass
     if not args or args[0] not in COMMANDS:
-        print(f"agent-cast {VERSION}\n\n{(__doc__ or '').strip()}", file=sys.stderr)
+        print(f"synergy-agent {VERSION}\n\n{(__doc__ or '').strip()}", file=sys.stderr)
         sys.exit(1)
     try:
         if os.environ.get(MARK):

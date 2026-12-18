@@ -1,5 +1,5 @@
 ---
-name: agent-cast
+name: synergy-agent
 description: >-
   让你在 Antigravity（Gemini 主控）里按需调用本机 Codex（GPT）或 DeepSeek Harness（OpenCodeGo DeepSeek V4.1 Flash 1214）协同工作。
   涵盖 5 个通用场景（独立出方案 plan、方案体检 check、重活派发 work、成果终审 review、随便问 ask）
@@ -27,7 +27,7 @@ description: >-
   - `gpt-6.1-terra`（视觉/图表/电脑操控专长）：遇到复杂截图、PDF 图表核对或网页/电脑交互任务时，在报推荐时主动提示可选。
 
 ## 命令入口（Windows）
-- 命令前缀：`python "C:\Users\szwan\.gemini\config\skills\agent-cast\cast.py"`（建议执行前设置 `$env:PYTHONUTF8 = "1"`；`test` / `run` / `monitor` 需要申请在沙箱外运行）。
+- 命令前缀：`python "C:\Users\szwan\.gemini\config\skills\synergy-agent\cast.py"`（建议执行前设置 `$env:PYTHONUTF8 = "1"`；`test` / `run` / `monitor` 需要申请在沙箱外运行）。
 - 先跑 `show --me antigravity` 查看可用成员、8 个场景及当前顺位配置。
 - 派活/审核调用：`run <场景> "<目录>" "<任务或任务文件路径>" --me antigravity`（可用 `--to codex|dsh` 指定成员，追问或第二轮复核用 `--resume <会话 ID>`，单次覆盖模型/深度加 `--model M --effort E`）。
 - **实时协作工作台（Update 1）**：`cast.py run` 启动时会自动在本地启动并弹出实时进度观察窗（`http://127.0.0.1:18765/`），用户可直观看到任务耗时、实时执行日志和返回摘要；若需手动打开工作台可跑 `cast.py monitor`，若用户要求纯静默后台跑则加 `--no-ui`。

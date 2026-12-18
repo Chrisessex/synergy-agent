@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Agent Cast 实时协作工作台（本地轻量观察窗）。"""
+"""Synergy Agent 实时协作工作台（本地轻量观察窗）。"""
 from __future__ import annotations
 
 import argparse
@@ -25,7 +25,7 @@ ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
 def config_dir() -> str:
-    cfg = os.environ.get("AGENT_CAST_CONFIG") or os.path.expanduser("~/.config/agent-cast/config.json")
+    cfg = os.environ.get("SYNERGY_AGENT_CONFIG") or os.environ.get("AGENT_CAST_CONFIG") or os.path.expanduser("~/.config/synergy-agent/config.json")
     return os.path.dirname(os.path.realpath(cfg))
 
 
@@ -34,7 +34,7 @@ def runs_dir() -> str:
 
 
 def default_port() -> int:
-    raw = os.environ.get("AGENT_CAST_MONITOR_PORT", "")
+    raw = os.environ.get("SYNERGY_AGENT_MONITOR_PORT") or os.environ.get("AGENT_CAST_MONITOR_PORT", "")
     try:
         val = int(raw)
         if 1024 <= val <= 65535:
@@ -195,7 +195,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Agent Cast · 实时协作工作台</title>
+<title>Synergy Agent · 实时协作工作台</title>
 <style>
   :root {
     --bg: #f6f7f9;
@@ -450,7 +450,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <body>
   <header>
     <div class="brand">
-      <div class="brand-title">Agent Cast · 实时协作工作台</div>
+      <div class="brand-title">Synergy Agent · 实时协作工作台</div>
       <span id="running-pill" class="badge">加载中…</span>
     </div>
     <div class="toolbar">
@@ -773,7 +773,7 @@ def make_handler(state: MonitorState) -> type[http.server.BaseHTTPRequestHandler
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Agent Cast 实时协作工作台")
+    parser = argparse.ArgumentParser(description="Synergy Agent 实时协作工作台")
     parser.add_argument("--port", type=int, default=default_port())
     parser.add_argument("--idle-exit", type=int, default=DEFAULT_IDLE_EXIT)
     parser.add_argument("--open", action="store_true", help="启动时自动打开观察窗")
