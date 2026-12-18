@@ -10,7 +10,8 @@
   cast.py member <名字> <接入方式> <启动命令...>  手动添加一个成员（接入方式：codex | claude | agy | zcode | openclaw | acp）
           [--model M] [--effort E] [--env-file F]（启动命令自带同名参数时，前面加 -- 隔开）
   cast.py run <场景> <目录> <任务，或写着任务的文件> [--to <成员>] [--me <成员>] [--resume <会话 ID>]
-          [--diff <基线|HEAD>] [--model M] [--effort E] [--allow-dirty] [--force]
+          [--diff <基线|HEAD>] [--model M] [--effort E] [--allow-dirty] [--force] [--no-ui]
+  cast.py monitor [--port P] [--no-open]        启动或打开实时协作工作台（本地进度观察窗）
 
 run 先打印对方的最终回答，再打印后续处理提示，最后一行是会话 ID；进度写进日志文件，路径输出到标准错误。
 退出码：0 完成；1 调用参数有误，或被护栏拦下（目录不干净、轮数用完）；2 没拿到回答，或该成员刚失败过、未通过测试；
@@ -39,6 +40,8 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 from typing import Any, Callable, Iterator, Literal, Optional, TextIO, TypedDict
 
 try:
@@ -187,6 +190,105 @@ def state_path() -> str:
 
 def lock_path() -> str:
     return os.path.join(os.path.dirname(config_path()), ".cast.lock")
+
+
+def runs_dir() -> str:
+    return os.path.join(os.path.dirname(config_path()), "runs")
+
+
+def _prune_runs(limit: int = 50) -> None:
+    folder = runs_dir()
+    if not os.path.isdir(folder):
+        return
+    try:
+        files = sorted(
+            (os.path.join(folder, name) for name in os.listdir(folder) if name.endswith(".json")),
+            key=lambda p: os.path.getmtime(p),
+            reverse=True,
+        )
+        for old in files[limit:]:
+            try:
+                os.remove(old)
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+def _write_run_meta(run_id: str, data: dict[str, Any]) -> None:
+    try:
+        path = os.path.join(runs_dir(), f"{run_id}.json")
+        write_json_atomic(path, data)
+        _prune_runs(50)
+    except OSError:
+        pass
+
+
+def _monitor_port(explicit: Optional[int] = None) -> int:
+    if explicit is not None:
+        return explicit
+    raw = os.environ.get("AGENT_CAST_MONITOR_PORT", "")
+    try:
+        val = int(raw)
+        if 1024 <= val <= 65535:
+            return val
+    except ValueError:
+        pass
+    return 18765
+
+
+def _probe_monitor(port: int) -> Optional[dict[str, Any]]:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status", timeout=0.4) as resp:
+            if resp.status == 200:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                if isinstance(data, dict) and data.get("ok"):
+                    return data
+    except (OSError, ValueError, urllib.error.URLError):
+        return None
+    return None
+
+
+def ensure_monitor_open(
+    port: Optional[int] = None,
+    open_window: bool = True,
+    respect_no_ui: bool = True,
+) -> Optional[str]:
+    if respect_no_ui and os.environ.get("AGENT_CAST_NO_UI") == "1":
+        return None
+    target_port = _monitor_port(port)
+    url = f"http://127.0.0.1:{target_port}/"
+    try:
+        status = _probe_monitor(target_port)
+        if status is None:
+            monitor_script = os.path.join(HERE, "monitor.py")
+            if not os.path.isfile(monitor_script):
+                return None
+            creation_flags = 0
+            if os.name == "nt":
+                creation_flags = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED | NEW_GROUP | NO_WINDOW
+            subprocess.Popen(
+                [sys.executable, monitor_script, "--port", str(target_port)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=creation_flags,
+                start_new_session=(os.name == "posix"),
+                close_fds=True,
+            )
+            deadline = time.time() + 2.0
+            while time.time() < deadline:
+                status = _probe_monitor(target_port)
+                if status is not None:
+                    break
+                time.sleep(0.1)
+        if open_window and (status is None or not status.get("client_active")):
+            import monitor as _monitor_mod  # local helper beside cast.py
+
+            _monitor_mod.open_workbench_window(url)
+        return url
+    except Exception:
+        return None
 
 
 @contextlib.contextmanager
@@ -1839,12 +1941,12 @@ def test(args: list[str]) -> None:
 
 
 def run(args: list[str]) -> None:
-    switched = flags(args, "--allow-dirty", "--force")
+    switched = flags(args, "--allow-dirty", "--force", "--no-ui")
     extra = options(args, "--resume", "--to", "--me", "--diff", "--model", "--effort")
     if len(args) != 3 or not os.path.isdir(args[1]) or not args[2].strip():
         raise Fail(
             "用法：run <场景> <目录> <任务，或写着任务的文件> [--to <成员>] [--me <你自己的成员名>] "
-            "[--resume <会话 ID>] [--diff <基线|HEAD>] [--model M] [--effort E] [--allow-dirty] [--force]",
+            "[--resume <会话 ID>] [--diff <基线|HEAD>] [--model M] [--effort E] [--allow-dirty] [--force] [--no-ui]",
             1,
         )
     once = {key: extra[key] for key in ("model", "effort") if key in extra}
@@ -1939,6 +2041,8 @@ def run(args: list[str]) -> None:
 
     diff_block = ""
     temp_diff_path: Optional[str] = None
+    run_id = ""
+    run_meta: dict[str, Any] = {}
     try:
         if "diff" in extra or (scene["diff"] and not resume):
             diff_block, temp_diff_path = collect_diff(folder, task, extra.get("diff"))
@@ -1947,9 +2051,38 @@ def run(args: list[str]) -> None:
         with tempfile.NamedTemporaryFile("w+", prefix=f"cast-{scene['id']}.", suffix=".log", delete=False, encoding="utf-8") as log:
             say(f"已交给 {name}（{scene['name']}，{'能改这个目录' if scene['write'] else '只看不改'}，模型 {model or '它的默认'}，深度 {effort or '默认'}），进度日志：{log.name}")
             started = time.time()
+            run_id = f"{int(started)}-{os.getpid()}-{scene['id']}"
+            run_meta = {
+                "run_id": run_id,
+                "status": "running",
+                "pid": os.getpid(),
+                "scene": scene["id"],
+                "scene_name": scene["name"],
+                "member": name,
+                "member_short": config["members"][name].get("short") or name,
+                "model": model,
+                "effort": effort,
+                "folder": folder,
+                "task_preview": task[:300],
+                "log_path": log.name,
+                "started_at": started,
+            }
+            _write_run_meta(run_id, run_meta)
+            if "no_ui" not in switched:
+                ensure_monitor_open(open_window=True, respect_no_ui=True)
             try:
                 got = call(config, name, scene, folder, prompt, scene["write"], resume or None, log, once)
             except Fail as err:
+                finished = time.time()
+                run_meta.update(
+                    {
+                        "status": "error",
+                        "finished_at": finished,
+                        "duration_sec": max(0, int(finished - started)),
+                        "error": str(err)[:400],
+                    }
+                )
+                _write_run_meta(run_id, run_meta)
                 if err.code == 2:
                     note_failure(name, str(err))
                     m_info = config["members"][name]
@@ -1961,13 +2094,35 @@ def run(args: list[str]) -> None:
                     else:
                         say(f"不要对 {name} 连着重试；请告知用户失败原因并询问是否换人。")
                 raise
+            except BaseException as err:
+                finished = time.time()
+                run_meta.update(
+                    {
+                        "status": "error",
+                        "finished_at": finished,
+                        "duration_sec": max(0, int(finished - started)),
+                        "error": f"{type(err).__name__}: {err}"[:400],
+                    }
+                )
+                _write_run_meta(run_id, run_meta)
+                raise
     finally:
         if temp_diff_path and os.path.exists(temp_diff_path):
             os.remove(temp_diff_path)
 
     head_after, after = snapshot(folder)
-    say(f"{name} 答完了，用了 {int(time.time() - started) // 60} 分 {int(time.time() - started) % 60} 秒")
+    finished = time.time()
+    say(f"{name} 答完了，用了 {int(finished - started) // 60} 分 {int(finished - started) % 60} 秒")
     if not got["answer"].strip():
+        run_meta.update(
+            {
+                "status": "error",
+                "finished_at": finished,
+                "duration_sec": max(0, int(finished - started)),
+                "error": "没拿到回答",
+            }
+        )
+        _write_run_meta(run_id, run_meta)
         note_failure(name, "没拿到回答")
         if not explicit_to and fallbacks:
             say(f"不要对 {name} 连着重试；未点名可改用下一顺位：--to {fallbacks[0]}")
@@ -2004,11 +2159,42 @@ def run(args: list[str]) -> None:
         problems.append(f"它在 {folder} 里提交了或换了分支（{head_before[:8]} → {head_after[:8]}）")
     if not scene["write"] and (changed := touched(before, after)):
         problems.append("这一轮只让看，但目录里这些文件变了：" + "、".join(changed[:20]))
+    run_meta.update(
+        {
+            "status": "guardrail" if problems else "done",
+            "finished_at": finished,
+            "duration_sec": max(0, int(finished - started)),
+            "session": f"{name}:{got['session']}" if got["session"] else "",
+            "answer_preview": got["answer"][:1500],
+        }
+    )
+    if problems:
+        run_meta["error"] = "；".join(problems)[:400]
+    _write_run_meta(run_id, run_meta)
     if problems:
         for problem in problems:
             say(f"注意：{problem}")
         say("护栏已触发：请先检查它动了什么，再决定这次回答还能不能用。")
         sys.exit(3)
+
+
+def monitor_cmd(args: list[str]) -> None:
+    switched = flags(args, "--no-open")
+    extra = options(args, "--port")
+    if args:
+        raise Fail("用法：monitor [--port P] [--no-open]", 1)
+    port: Optional[int] = None
+    if "port" in extra:
+        try:
+            port = int(extra["port"])
+            if not (1024 <= port <= 65535):
+                raise ValueError
+        except ValueError:
+            raise Fail(f"端口非法：{extra['port']!r}（需要 1024-65535 整数）", 1)
+    url = ensure_monitor_open(port=port, open_window=("no_open" not in switched), respect_no_ui=False)
+    if not url:
+        raise Fail("启动实时协作工作台失败，请检查 monitor.py 是否存在", 2)
+    print(f"实时协作工作台地址：{url}")
 
 
 COMMANDS: dict[str, Callable[[list[str]], None]] = {
@@ -2020,6 +2206,7 @@ COMMANDS: dict[str, Callable[[list[str]], None]] = {
     "models": models,
     "member": member,
     "run": run,
+    "monitor": monitor_cmd,
 }
 
 
