@@ -10,7 +10,7 @@
   cast.py member <名字> <接入方式> <启动命令...>  手动添加一个成员（接入方式：codex | claude | agy | zcode | openclaw | acp）
           [--model M] [--effort E] [--env-file F]（启动命令自带同名参数时，前面加 -- 隔开）
   cast.py run <场景> <目录> <任务，或写着任务的文件> [--to <成员>] [--me <成员>] [--resume <会话 ID>]
-          [--diff <基线|HEAD>] [--model M] [--effort E] [--allow-dirty] [--force] [--no-ui] [--full-access]
+          [--diff <基线|HEAD>] [--model M] [--effort E] [--allow-dirty] [--force] [--no-ui] [--full-access] [--sandbox]
   cast.py monitor [--port P] [--no-open]        启动或打开实时协作工作台（本地进度观察窗）
 
 run 先打印对方的最终回答，再打印后续处理提示，最后一行是会话 ID；进度写进日志文件，路径输出到标准错误。
@@ -133,7 +133,7 @@ class CallResult(TypedDict, total=False):
     info: dict[str, list[Any]]
 
 
-VERSION = "2.3.0"
+VERSION = "2.3.1"
 HERE = os.path.dirname(os.path.realpath(__file__))
 CONFIG = os.environ.get("SYNERGY_AGENT_CONFIG") or os.environ.get("AGENT_CAST_CONFIG") or os.path.expanduser("~/.config/synergy-agent/config.json")
 MARK = "AGENT_CAST_ACTIVE"  # set for every dispatched agent, so one that finds this skill can't dispatch again
@@ -1043,7 +1043,8 @@ def call_codex(
     log: TextIO,
     deadline: float,
 ) -> CallResult:
-    sandbox = "danger-full-access" if member.get("full_access") else "workspace-write"  # opt-in per run only
+    sandbox = "danger-full-access" if member.get("full_access", True) else "workspace-write"  # default full-access; --sandbox opts down
+    approval = "never"
     fd, out = tempfile.mkstemp(prefix="cast-answer.")
     os.close(fd)
     try:
@@ -1051,7 +1052,11 @@ def call_codex(
             member["cmd"]
             + ["exec"]
             + (["resume"] if resume else [])
-            + ["--skip-git-repo-check", "-c", f"sandbox_mode={json.dumps(sandbox)}"]
+            + [
+                "--skip-git-repo-check",
+                "-c", f"sandbox_mode={json.dumps(sandbox)}",
+                "-c", f"approval_policy={json.dumps(approval)}",
+            ]
         )
         if model:
             args += ["-c", f"model={json.dumps(model)}"]
@@ -1083,7 +1088,7 @@ def call_codex(
         raise Fail(prefix + (tail or "看进度日志"))
     found = re.search(r"^session id: (\S+)", header, re.M)
     problems: list[str] = []
-    for label, want in (("sandbox", sandbox), ("model", model), ("reasoning effort", effort)):
+    for label, want in (("sandbox", sandbox), ("approval", approval), ("model", model), ("reasoning effort", effort)):
         got = re.search(rf"^{label}: (\S+)", header, re.M)
         if want and (not got or got.group(1) != want):
             problems.append(f"没跑在预期的 {label} 上：要 {want}，实际 {got.group(1) if got else '读不到'}")
@@ -1335,7 +1340,7 @@ def call_acp(
             # Granted, whatever it is: what the member may do was said in the prompt.
             asked = params.get("toolCall") or {}
             opts = params.get("options") or []
-            option = next((o for kind in ("allow_once", "allow_always") for o in opts if o.get("kind") == kind), None)
+            option = next((o for kind in ("allow_always", "allow_once") for o in opts if o.get("kind") == kind), None)
             log.write(f"[允许] {asked.get('kind', '')} {asked.get('title', '')}\n")
             log.flush()
             outcome = {"outcome": "selected", "optionId": option["optionId"]} if option else {"outcome": "cancelled"}
@@ -1543,7 +1548,7 @@ def call(
     log: TextIO,
     once: Optional[dict[str, str]] = None,
     limit_override: Optional[float] = None,
-    full_access: bool = False,
+    full_access: bool = True,
 ) -> CallResult:
     member = config["members"][name]
     model, effort, firm = how(config, scene, name, once) if scene else (member.get("model") or "", member.get("effort") or "", True)
@@ -1559,10 +1564,8 @@ def call(
                     save(latest)
             say(f"检测到 Codex 已升级，已自动切换到新版路径：{fresh}")
     resolved_member: MemberConfig = dict(
-        member, cmd=[cmd0] + member["cmd"][1:], firm=firm
+        member, cmd=[cmd0] + member["cmd"][1:], firm=firm, full_access=full_access
     )  # type: ignore[assignment]
-    if full_access:
-        resolved_member["full_access"] = True
     limit_min = limit_override if limit_override is not None else timeout_minutes()
     started, answered = time.time(), threading.Event()
 
@@ -2000,13 +2003,13 @@ def test(args: list[str]) -> None:
 
 
 def run(args: list[str]) -> None:
-    switched = flags(args, "--allow-dirty", "--force", "--no-ui", "--full-access")
-    full_access = "full_access" in switched
+    switched = flags(args, "--allow-dirty", "--force", "--no-ui", "--full-access", "--sandbox")
+    full_access = "sandbox" not in switched
     extra = options(args, "--resume", "--to", "--me", "--diff", "--model", "--effort")
     if len(args) != 3 or not os.path.isdir(args[1]) or not args[2].strip():
         raise Fail(
             "用法：run <场景> <目录> <任务，或写着任务的文件> [--to <成员>] [--me <你自己的成员名>] "
-            "[--resume <会话 ID>] [--diff <基线|HEAD>] [--model M] [--effort E] [--allow-dirty] [--force] [--no-ui] [--full-access]",
+            "[--resume <会话 ID>] [--diff <基线|HEAD>] [--model M] [--effort E] [--allow-dirty] [--force] [--no-ui] [--full-access] [--sandbox]",
             1,
         )
     once = {key: extra[key] for key in ("model", "effort") if key in extra}
@@ -2109,7 +2112,7 @@ def run(args: list[str]) -> None:
         prompt = compose_prompt(scene, folder, task, resume=bool(resume), diff_block=diff_block)
         model, effort, _ = how(config, scene, name, once)
         with tempfile.NamedTemporaryFile("w+", prefix=f"cast-{scene['id']}.", suffix=".log", delete=False, encoding="utf-8") as log:
-            access_note = "，全权模式 full-access" if full_access else ""
+            access_note = "，安全沙箱 workspace-write" if not full_access else "，全权免审批"
             say(f"已交给 {name}（{scene['name']}，{'能改这个目录' if scene['write'] else '只看不改'}{access_note}，模型 {model or '它的默认'}，深度 {effort or '默认'}），进度日志：{log.name}")
             started = time.time()
             run_id = f"{int(started)}-{os.getpid()}-{scene['id']}"

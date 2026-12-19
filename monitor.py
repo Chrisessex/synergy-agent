@@ -916,7 +916,7 @@ function renderDetail(forceLog = false) {
               ${statusBadge(run.status)}
               <span class="badge ${run.member === 'dsh' ? 'ds' : ''}">${escapeHtml(run.member_short || run.member)}</span>
               <span class="badge">${escapeHtml(run.model || '默认模型')} · 深度 ${escapeHtml(run.effort || '默认')}</span>
-              ${run.full_access ? '<span class="badge guardrail">全权模式 full-access</span>' : ''}
+              ${run.full_access === false ? '<span class="badge">安全沙箱 workspace-write</span>' : (run.full_access === true ? '<span class="badge">全权免审批</span>' : '')}
             </div>
           </div>
           <div style="text-align:right;font-size:12px;color:var(--muted);">

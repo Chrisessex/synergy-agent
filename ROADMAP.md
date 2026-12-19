@@ -1,11 +1,19 @@
 # synergy-agent（CFO 专属多模型协同）迭代路线图
 
-## 当前正式版本：`v2.3`（`main` 分支）
+## 当前正式版本：`v2.3.1`（`main` 分支）
 
-- **稳定回退基线**：`v2.2`
+- **稳定回退基线**：`v2.2`、`v2.3`
 - **定位**：留在 Antigravity（Gemini 主控幕僚长）内，以轻量化 Skill 方式按需调度本机 Codex（GPT）与 DeepSeek Harness（OpenCodeGo `DeepSeek V4.1 Flash 1214`）。
 - **场景底座**：5 个通用非代码场景（`plan` / `check` / `work` / `review` / `ask`）+ 3 个 CFO 专属场景（`fin-model` / `policy-audit` / `research-check`）。
 - **模型分档与确认机制**：已写入三层分工路由（DeepSeek 省额度快跑 + GPT 精锐把关，复杂视觉可选 `gpt-6.1-terra`），并在 `SKILL.md` 与 `GEMINI.md` 中固化「纯点名触发 + 派活前先报推荐成员/模型与深度供用户确认」。
+
+---
+
+## v2.3.1 调整：Codex / DSH 默认完全权限免审批
+
+- **Codex 免审批与完全权限**：`cast.py` 在 `call_codex()` 中默认传入 `-c sandbox_mode="danger-full-access"` 与 `-c approval_policy="never"`，避免非交互 `codex exec` 因沙箱或审批弹窗卡住报错；**不修改用户桌面端 `~/.codex/config.toml`**。
+- **DSH ACP 优先永久放行**：`call_acp()` 处理 `session/request_permission` 时优先选择 `allow_always`，再兜底 `allow_once`。
+- **保留可选收紧开关 `--sandbox`**：高敏任务如需临时收紧回安全沙箱 `workspace-write`，单次传 `--sandbox` 即可；工作台详情徽章同步更新为 `全权免审批` / `安全沙箱 workspace-write`。
 
 ---
 

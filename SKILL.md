@@ -29,8 +29,8 @@ description: >-
 ## 命令入口（Windows）
 - 命令前缀：`C:\Users\szwan\AppData\Local\Python\bin\python.exe "C:\Users\szwan\.gemini\config\skills\synergy-agent\cast.py"`（显式使用本机真实 Python，避免 `WindowsApps` 占位符在沙箱受限；建议执行前设置 `$env:PYTHONUTF8 = "1"`；`test` / `run` / `monitor` 需要申请在沙箱外运行）。
 - 先跑 `show --me antigravity` 查看可用成员、8 个场景及当前顺位配置。
-- 派活/审核调用：`run <场景> "<目录>" "<任务或任务文件路径>" --me antigravity`（可用 `--to codex|dsh` 指定成员，追问或第二轮复核用 `--resume <会话 ID>`，单次覆盖模型/深度加 `--model M --effort E`，经用户点头授权临时放开全楼权限加 `--full-access`）。
-- **双档沙箱逐次特批与失败 2 次熔断**：`cast.py run` 默认锁定在安全沙箱 `workspace-write`；**仅当确实需要调用本机 Excel / PowerPoint COM 或系统工具且经用户明确点头同意后**，才在当次命令加 `--full-access`（单次生效、绝不常开，工作台会醒目标注 `全权模式 full-access`）。若执行中同一错误连续出现 2 次（如沙箱拦截、缺依赖、COM 受限），立刻停止重试并将脚本与报错交回主控处理。
+- 派活/审核调用：`run <场景> "<目录>" "<任务或任务文件路径>" --me antigravity`（可用 `--to codex|dsh` 指定成员，追问或第二轮复核用 `--resume <会话 ID>`，单次覆盖模型/深度加 `--model M --effort E`；默认即**完全权限 + 免审批**运行，若个别高敏任务希望临时收紧回安全沙箱可单次加 `--sandbox`）。
+- **默认完全权限免审批 + 失败 2 次熔断**：`cast.py run` 调度 Codex（`danger-full-access` + `approval_policy="never"`）与 DeepSeek（ACP 全自动放行，优先 `allow_always`）默认均以**完全权限、免审批**运行，避免中途因沙箱拦截或审批弹窗卡死报错（不影响用户桌面端 `~/.codex/config.toml` 原设置；如需单次收紧回安全沙箱可加 `--sandbox`，工作台会分别标注 `全权免审批` / `安全沙箱 workspace-write`）。数据安全靠「L3 绝不覆盖原表铁律」与只读场景改动护栏守住。若执行中同一错误连续出现 2 次（如缺依赖、COM 异常等），立刻停止重试并将脚本与报错交回主控处理。
 - **实时协作工作台（Update 1 / v2.3 增强）**：`cast.py run` 启动时会自动在本地启动并弹出实时进度观察窗（`http://127.0.0.1:18765/`），顶部新增「今日调用统计」胶囊（展示今日 GPT / DeepSeek 调用次数），支持实时日志、单条删除、勾选批量删除及一键清空已结束历史；若需手动打开工作台可跑 `cast.py monitor`，若用户要求纯静默后台跑则加 `--no-ui`。
 - **VPN 网络重连耐心等待铁律**：由于本机 VPN 网络波动，Codex 后台日志中出现 `Reconnecting... 1/5` 至 `5/5` 属于正常现象，之后它会自动降级/恢复继续完成任务；**严禁仅凭日志中出现重连提示就手动终止或强杀 `cast.py` 后台任务**，必须耐心等待其自然退出或返回明确错误。
 - **单轴 4 要素派活单规范**（适用于后台 `cast.py run` 与桌面端 `BRIEF.md`）：一单只办一件事，任务内容固定写清 4 格——① **老板原话需求**（不篡改本意）；② **目标与禁止越界红线**（写清要做什么和严禁乱改什么）；③ **双层验收标准**（机器可验硬指标 + 人眼可读呈现）；④ **已核实事实与文件路径/口径**（`plan` 独立出方案时仍只给用户原话与约束，绝不附带你的草稿）。
