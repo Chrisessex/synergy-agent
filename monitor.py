@@ -579,6 +579,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     <div class="brand">
       <div class="brand-title">Synergy Agent · 实时协作工作台</div>
       <span id="running-pill" class="badge">加载中…</span>
+      <span id="today-pill" class="badge">今日: -</span>
     </div>
     <div class="toolbar">
       <button class="filter-btn active" data-filter="all">全部</button>
@@ -657,6 +658,29 @@ function renderSidebar() {
   } else {
     pill.className = 'badge';
     pill.textContent = `共 ${state.runs.length} 条记录`;
+  }
+
+  const todayPill = document.getElementById('today-pill');
+  if (todayPill) {
+    const todayStr = new Date().toDateString();
+    let gptCount = 0;
+    let dsCount = 0;
+    let otherCount = 0;
+    for (const r of state.runs) {
+      if (!r.started_at) continue;
+      if (new Date(r.started_at * 1000).toDateString() !== todayStr) continue;
+      if (r.member === 'codex' || r.member_short === 'GPT') gptCount += 1;
+      else if (r.member === 'dsh' || r.member_short === 'DeepSeek') dsCount += 1;
+      else otherCount += 1;
+    }
+    const totalToday = gptCount + dsCount + otherCount;
+    if (totalToday === 0) {
+      todayPill.textContent = '今日: 0 次';
+    } else {
+      const parts = [`GPT ${gptCount}`, `DeepSeek ${dsCount}`];
+      if (otherCount > 0) parts.push(`其他 ${otherCount}`);
+      todayPill.textContent = `今日: ${parts.join(' · ')}`;
+    }
   }
 
   const selectBtn = document.getElementById('select-mode-btn');
@@ -892,6 +916,7 @@ function renderDetail(forceLog = false) {
               ${statusBadge(run.status)}
               <span class="badge ${run.member === 'dsh' ? 'ds' : ''}">${escapeHtml(run.member_short || run.member)}</span>
               <span class="badge">${escapeHtml(run.model || '默认模型')} · 深度 ${escapeHtml(run.effort || '默认')}</span>
+              ${run.full_access ? '<span class="badge guardrail">全权模式 full-access</span>' : ''}
             </div>
           </div>
           <div style="text-align:right;font-size:12px;color:var(--muted);">

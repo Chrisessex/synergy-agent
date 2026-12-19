@@ -10,7 +10,7 @@
   cast.py member <名字> <接入方式> <启动命令...>  手动添加一个成员（接入方式：codex | claude | agy | zcode | openclaw | acp）
           [--model M] [--effort E] [--env-file F]（启动命令自带同名参数时，前面加 -- 隔开）
   cast.py run <场景> <目录> <任务，或写着任务的文件> [--to <成员>] [--me <成员>] [--resume <会话 ID>]
-          [--diff <基线|HEAD>] [--model M] [--effort E] [--allow-dirty] [--force] [--no-ui]
+          [--diff <基线|HEAD>] [--model M] [--effort E] [--allow-dirty] [--force] [--no-ui] [--full-access]
   cast.py monitor [--port P] [--no-open]        启动或打开实时协作工作台（本地进度观察窗）
 
 run 先打印对方的最终回答，再打印后续处理提示，最后一行是会话 ID；进度写进日志文件，路径输出到标准错误。
@@ -81,6 +81,7 @@ class MemberConfig(TypedDict, total=False):
     effort: str
     env_file: str
     firm: bool
+    full_access: bool
 
 
 class TestResult(TypedDict, total=False):
@@ -132,7 +133,7 @@ class CallResult(TypedDict, total=False):
     info: dict[str, list[Any]]
 
 
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 HERE = os.path.dirname(os.path.realpath(__file__))
 CONFIG = os.environ.get("SYNERGY_AGENT_CONFIG") or os.environ.get("AGENT_CAST_CONFIG") or os.path.expanduser("~/.config/synergy-agent/config.json")
 MARK = "AGENT_CAST_ACTIVE"  # set for every dispatched agent, so one that finds this skill can't dispatch again
@@ -1042,7 +1043,7 @@ def call_codex(
     log: TextIO,
     deadline: float,
 ) -> CallResult:
-    sandbox = "workspace-write"  # the same in every scene: what it may do is said in the prompt
+    sandbox = "danger-full-access" if member.get("full_access") else "workspace-write"  # opt-in per run only
     fd, out = tempfile.mkstemp(prefix="cast-answer.")
     os.close(fd)
     try:
@@ -1542,6 +1543,7 @@ def call(
     log: TextIO,
     once: Optional[dict[str, str]] = None,
     limit_override: Optional[float] = None,
+    full_access: bool = False,
 ) -> CallResult:
     member = config["members"][name]
     model, effort, firm = how(config, scene, name, once) if scene else (member.get("model") or "", member.get("effort") or "", True)
@@ -1559,6 +1561,8 @@ def call(
     resolved_member: MemberConfig = dict(
         member, cmd=[cmd0] + member["cmd"][1:], firm=firm
     )  # type: ignore[assignment]
+    if full_access:
+        resolved_member["full_access"] = True
     limit_min = limit_override if limit_override is not None else timeout_minutes()
     started, answered = time.time(), threading.Event()
 
@@ -1996,12 +2000,13 @@ def test(args: list[str]) -> None:
 
 
 def run(args: list[str]) -> None:
-    switched = flags(args, "--allow-dirty", "--force", "--no-ui")
+    switched = flags(args, "--allow-dirty", "--force", "--no-ui", "--full-access")
+    full_access = "full_access" in switched
     extra = options(args, "--resume", "--to", "--me", "--diff", "--model", "--effort")
     if len(args) != 3 or not os.path.isdir(args[1]) or not args[2].strip():
         raise Fail(
             "用法：run <场景> <目录> <任务，或写着任务的文件> [--to <成员>] [--me <你自己的成员名>] "
-            "[--resume <会话 ID>] [--diff <基线|HEAD>] [--model M] [--effort E] [--allow-dirty] [--force] [--no-ui]",
+            "[--resume <会话 ID>] [--diff <基线|HEAD>] [--model M] [--effort E] [--allow-dirty] [--force] [--no-ui] [--full-access]",
             1,
         )
     once = {key: extra[key] for key in ("model", "effort") if key in extra}
@@ -2104,7 +2109,8 @@ def run(args: list[str]) -> None:
         prompt = compose_prompt(scene, folder, task, resume=bool(resume), diff_block=diff_block)
         model, effort, _ = how(config, scene, name, once)
         with tempfile.NamedTemporaryFile("w+", prefix=f"cast-{scene['id']}.", suffix=".log", delete=False, encoding="utf-8") as log:
-            say(f"已交给 {name}（{scene['name']}，{'能改这个目录' if scene['write'] else '只看不改'}，模型 {model or '它的默认'}，深度 {effort or '默认'}），进度日志：{log.name}")
+            access_note = "，全权模式 full-access" if full_access else ""
+            say(f"已交给 {name}（{scene['name']}，{'能改这个目录' if scene['write'] else '只看不改'}{access_note}，模型 {model or '它的默认'}，深度 {effort or '默认'}），进度日志：{log.name}")
             started = time.time()
             run_id = f"{int(started)}-{os.getpid()}-{scene['id']}"
             run_meta = {
@@ -2117,6 +2123,7 @@ def run(args: list[str]) -> None:
                 "member_short": config["members"][name].get("short") or name,
                 "model": model,
                 "effort": effort,
+                "full_access": full_access,
                 "folder": folder,
                 "task_preview": task[:300],
                 "log_path": log.name,
@@ -2126,7 +2133,7 @@ def run(args: list[str]) -> None:
             if "no_ui" not in switched:
                 ensure_monitor_open(open_window=True, respect_no_ui=True)
             try:
-                got = call(config, name, scene, folder, prompt, scene["write"], resume or None, log, once)
+                got = call(config, name, scene, folder, prompt, scene["write"], resume or None, log, once, full_access=full_access)
             except Fail as err:
                 finished = time.time()
                 run_meta.update(
