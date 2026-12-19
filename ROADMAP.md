@@ -1,11 +1,18 @@
 # synergy-agent（CFO 专属多模型协同）迭代路线图
 
-## 当前正式版本：`v2.1`（`main` 分支）
+## 当前正式版本：`v2.2`（`main` 分支）
 
-- **稳定回退基线**：`v1.0-cfo-baseline`、`v2.0`
+- **稳定回退基线**：`v1.0-cfo-baseline`、`v2.0`、`v2.1`
 - **定位**：留在 Antigravity（Gemini 主控幕僚长）内，以轻量化 Skill 方式按需调度本机 Codex（GPT）与 DeepSeek Harness（OpenCodeGo `DeepSeek V4.1 Flash 1214`）。
 - **场景底座**：5 个通用非代码场景（`plan` / `check` / `work` / `review` / `ask`）+ 3 个 CFO 专属场景（`fin-model` / `policy-audit` / `research-check`）。
 - **模型分档与确认机制**：已写入三层分工路由（DeepSeek 省额度快跑 + GPT 精锐把关，复杂视觉可选 `gpt-6.1-terra`），并在 `SKILL.md` 与 `GEMINI.md` 中固化「纯点名触发 + 派活前先报推荐成员/模型与深度供用户确认」。
+
+---
+
+## v2.2 增强：工作台历史管理 + VPN 重连耐心等待规则
+
+- **工作台删除与一键清空**：`monitor.py` 新增单条删除（`×`）、勾选批量删除（`批量选择`）与一键清空已结束历史（`一键清空历史`），安全保护进行中的任务（`409` 拒绝删除），且仅清理临时目录内对应的 `cast-*.log`。
+- **VPN 重连耐心等待规则**：针对本机 VPN 偶发 `Reconnecting... 1/5` 至 `5/5` 的正常抖动，在 `SKILL.md` 与 `GEMINI.md` 固化禁误杀规则，并在工作台实时日志提示条中给出黄色安抚提示。
 
 ---
 

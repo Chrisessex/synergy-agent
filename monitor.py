@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -159,6 +160,89 @@ def read_run_log(run_id: str) -> tuple[int, dict[str, Any]]:
     }
 
 
+def _safe_remove_temp_log(log_path: Any) -> None:
+    """Remove only temporary cast-*.log files residing inside the OS temp directory."""
+    if not isinstance(log_path, str) or not log_path:
+        return
+    try:
+        real_log = os.path.realpath(log_path)
+        real_tmp = os.path.realpath(tempfile.gettempdir())
+        if os.path.commonpath([real_log, real_tmp]) != real_tmp:
+            return
+        base = os.path.basename(real_log)
+        if base.startswith("cast-") and base.endswith(".log") and os.path.isfile(real_log):
+            os.remove(real_log)
+    except (OSError, ValueError):
+        pass
+
+
+def delete_run(run_id: str) -> tuple[int, dict[str, Any]]:
+    if not RUN_ID_RE.fullmatch(run_id):
+        return 400, {"error": "invalid run_id"}
+    meta_path = os.path.join(runs_dir(), f"{run_id}.json")
+    if not os.path.isfile(meta_path):
+        return 404, {"error": "run not found"}
+    try:
+        with open(meta_path, encoding="utf-8", errors="replace") as f:
+            data = _reconcile_run(json.load(f), meta_path)
+    except (OSError, ValueError):
+        return 500, {"error": "failed to read run metadata"}
+    if data.get("status") == "running":
+        return 409, {"error": "进行中的任务不可删除"}
+    try:
+        os.remove(meta_path)
+    except OSError as err:
+        return 500, {"error": f"删除记录失败: {err}"}
+    _safe_remove_temp_log(data.get("log_path"))
+    return 200, {"ok": True, "deleted": run_id}
+
+
+def batch_delete_runs(run_ids: list[str]) -> tuple[int, dict[str, Any]]:
+    deleted: list[str] = []
+    skipped_running: list[str] = []
+    not_found: list[str] = []
+    seen: set[str] = set()
+    for raw_id in run_ids:
+        if not isinstance(raw_id, str) or raw_id in seen:
+            continue
+        seen.add(raw_id)
+        code, _ = delete_run(raw_id)
+        if code == 200:
+            deleted.append(raw_id)
+        elif code == 409:
+            skipped_running.append(raw_id)
+        elif code == 404:
+            not_found.append(raw_id)
+    return 200, {
+        "ok": True,
+        "deleted": deleted,
+        "skipped_running": skipped_running,
+        "not_found": not_found,
+    }
+
+
+def clear_finished_runs(scope: str = "finished") -> tuple[int, dict[str, Any]]:
+    runs = load_runs()
+    deleted_count = 0
+    kept_running = 0
+    for item in runs:
+        run_id = str(item.get("run_id") or "")
+        status = item.get("status")
+        if status == "running":
+            kept_running += 1
+            continue
+        if scope == "error" and status not in ("error", "guardrail"):
+            continue
+        code, _ = delete_run(run_id)
+        if code == 200:
+            deleted_count += 1
+    return 200, {
+        "ok": True,
+        "deleted_count": deleted_count,
+        "kept_running": kept_running,
+    }
+
+
 def open_workbench_window(url: str) -> bool:
     """Open compact app-mode Edge/Chrome window on Windows, falling back to default browser."""
     if os.name == "nt":
@@ -297,6 +381,49 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .filter-btn:hover, .action-btn:hover { border-color: #cbd5e1; color: var(--text); }
   .filter-btn.active { background: var(--text); color: #fff; border-color: var(--text); }
   .action-btn.on { background: var(--primary-soft); color: var(--primary); border-color: #bfdbfe; }
+  .action-btn.danger:hover { border-color: #fca5a5; color: var(--red); background: var(--red-soft); }
+  .action-btn.danger-solid { background: var(--red); color: #fff; border-color: var(--red); }
+  .action-btn.danger-solid:disabled { opacity: 0.45; cursor: not-allowed; }
+  .batch-bar {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .batch-bar.show { display: flex; }
+  .batch-bar-actions { display: flex; align-items: center; gap: 6px; }
+  .card-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .del-btn {
+    border: none;
+    background: transparent;
+    color: #94a3b8;
+    font-size: 15px;
+    line-height: 1;
+    padding: 2px 5px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: all .15s;
+  }
+  .del-btn:hover { background: var(--red-soft); color: var(--red); }
+  .run-check {
+    width: 15px;
+    height: 15px;
+    cursor: pointer;
+    accent-color: var(--primary);
+    flex-shrink: 0;
+  }
+  .run-check:disabled { cursor: not-allowed; opacity: 0.35; }
+  #log-hint.warn { color: var(--amber); font-weight: 700; }
   main {
     display: grid;
     grid-template-columns: 330px 1fr;
@@ -459,6 +586,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
       <button class="filter-btn" data-filter="done">已完成</button>
       <button class="filter-btn" data-filter="error">异常</button>
       <button id="autoscroll-btn" class="action-btn on">日志自动滚动: 开</button>
+      <button id="select-mode-btn" class="action-btn">批量选择</button>
+      <button id="clear-all-btn" class="action-btn danger">一键清空历史</button>
       <button id="refresh-btn" class="action-btn">立即刷新</button>
     </div>
   </header>
@@ -474,6 +603,8 @@ const state = {
   selectedId: null,
   filter: 'all',
   autoScroll: true,
+  selectMode: false,
+  selectedIds: new Set(),
   lastLogText: '',
   lastLogRunId: null,
 };
@@ -512,6 +643,12 @@ function renderSidebar() {
     return r.status === state.filter;
   });
 
+  // prune ids that no longer exist or are running
+  const validDeletable = new Set(state.runs.filter(r => r.status !== 'running').map(r => r.run_id));
+  for (const id of Array.from(state.selectedIds)) {
+    if (!validDeletable.has(id)) state.selectedIds.delete(id);
+  }
+
   const runningCount = state.runs.filter(r => r.status === 'running').length;
   const pill = document.getElementById('running-pill');
   if (runningCount > 0) {
@@ -522,8 +659,26 @@ function renderSidebar() {
     pill.textContent = `共 ${state.runs.length} 条记录`;
   }
 
+  const selectBtn = document.getElementById('select-mode-btn');
+  if (selectBtn) {
+    selectBtn.classList.toggle('on', state.selectMode);
+    selectBtn.textContent = state.selectMode ? '退出多选' : '批量选择';
+  }
+
+  const batchBarHtml = `
+    <div id="batch-bar" class="batch-bar ${state.selectMode ? 'show' : ''}">
+      <div class="batch-bar-actions">
+        <button id="select-all-btn" class="action-btn">全选历史</button>
+        <button id="batch-del-btn" class="action-btn danger-solid" ${state.selectedIds.size === 0 ? 'disabled' : ''}>删除所选 (${state.selectedIds.size})</button>
+      </div>
+      <button id="batch-cancel-btn" class="action-btn">取消</button>
+    </div>
+  `;
+
   if (!filtered.length) {
-    sidebar.innerHTML = '<div class="empty">当前筛选下暂无任务</div>';
+    sidebar.innerHTML = batchBarHtml + '<div class="empty">当前筛选下暂无任务</div>';
+    state.selectedId = null;
+    bindBatchBar(filtered);
     return;
   }
 
@@ -532,15 +687,26 @@ function renderSidebar() {
   }
 
   const now = Date.now() / 1000;
-  sidebar.innerHTML = filtered.map(r => {
+  sidebar.innerHTML = batchBarHtml + filtered.map(r => {
     const elapsed = r.status === 'running' ? (now - (r.started_at || now)) : (r.duration_sec || 0);
     const who = r.member_short || r.member || '-';
     const model = r.model || '默认模型';
+    const isRunning = r.status === 'running';
+    const checked = state.selectedIds.has(r.run_id);
+    const rightCtrl = state.selectMode
+      ? `<input type="checkbox" class="run-check" data-id="${escapeHtml(r.run_id)}" ${checked ? 'checked' : ''} ${isRunning ? 'disabled title="进行中不可删"' : ''} />`
+      : (isRunning ? '' : `<button class="del-btn" data-id="${escapeHtml(r.run_id)}" title="删除此记录">×</button>`);
     return `
-      <div class="run-card ${r.run_id === state.selectedId ? 'selected' : ''}" data-id="${escapeHtml(r.run_id)}">
+      <div class="run-card ${r.run_id === state.selectedId ? 'selected' : ''}" data-id="${escapeHtml(r.run_id)}" data-running="${isRunning ? '1' : '0'}">
         <div class="card-top">
-          <div class="scene-name">${escapeHtml(r.scene_name || r.scene)}</div>
-          ${statusBadge(r.status)}
+          <div style="display:flex;align-items:center;gap:6px;min-width:0;flex:1;">
+            ${state.selectMode ? rightCtrl : ''}
+            <div class="scene-name">${escapeHtml(r.scene_name || r.scene)}</div>
+          </div>
+          <div class="card-right">
+            ${statusBadge(r.status)}
+            ${state.selectMode ? '' : rightCtrl}
+          </div>
         </div>
         <div class="card-meta">
           <span>${escapeHtml(who)} · ${escapeHtml(model)}</span>
@@ -551,14 +717,155 @@ function renderSidebar() {
     `;
   }).join('');
 
+  bindBatchBar(filtered);
+
+  sidebar.querySelectorAll('.del-btn').forEach(btn => {
+    btn.onclick = async (e) => {
+      e.stopPropagation();
+      await deleteSingleRun(btn.dataset.id);
+    };
+  });
+
+  sidebar.querySelectorAll('.run-check').forEach(chk => {
+    chk.onclick = (e) => {
+      e.stopPropagation();
+      const id = chk.dataset.id;
+      if (chk.checked) state.selectedIds.add(id);
+      else state.selectedIds.delete(id);
+      renderSidebar();
+    };
+  });
+
   sidebar.querySelectorAll('.run-card').forEach(el => {
     el.onclick = () => {
-      state.selectedId = el.dataset.id;
+      const id = el.dataset.id;
+      if (state.selectMode) {
+        if (el.dataset.running === '1') return;
+        if (state.selectedIds.has(id)) state.selectedIds.delete(id);
+        else state.selectedIds.add(id);
+        renderSidebar();
+        return;
+      }
+      state.selectedId = id;
       state.lastLogText = '';
       renderSidebar();
       renderDetail(true);
     };
   });
+}
+
+function bindBatchBar(filtered) {
+  const selectAllBtn = document.getElementById('select-all-btn');
+  if (selectAllBtn) {
+    selectAllBtn.onclick = () => {
+      const deletable = filtered.filter(r => r.status !== 'running').map(r => r.run_id);
+      const allSelected = deletable.length > 0 && deletable.every(id => state.selectedIds.has(id));
+      if (allSelected) deletable.forEach(id => state.selectedIds.delete(id));
+      else deletable.forEach(id => state.selectedIds.add(id));
+      renderSidebar();
+    };
+  }
+  const batchDelBtn = document.getElementById('batch-del-btn');
+  if (batchDelBtn) {
+    batchDelBtn.onclick = async () => {
+      const ids = Array.from(state.selectedIds);
+      if (!ids.length) return;
+      if (!confirm(`确定删除选中的 ${ids.length} 条历史记录吗？（进行中的任务会自动跳过）`)) return;
+      await batchDeleteSelected(ids);
+    };
+  }
+  const cancelBtn = document.getElementById('batch-cancel-btn');
+  if (cancelBtn) {
+    cancelBtn.onclick = () => {
+      state.selectMode = false;
+      state.selectedIds.clear();
+      renderSidebar();
+    };
+  }
+}
+
+function resetDetailView() {
+  const detail = document.getElementById('detail');
+  if (detail) {
+    delete detail.dataset.runId;
+    delete detail.dataset.status;
+  }
+  state.lastLogText = '';
+  state.lastLogRunId = null;
+}
+
+async function deleteSingleRun(runId) {
+  try {
+    const res = await fetch(`/api/runs/${encodeURIComponent(runId)}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || '删除失败');
+      return;
+    }
+    state.selectedIds.delete(runId);
+    if (state.selectedId === runId) {
+      state.selectedId = null;
+      resetDetailView();
+    }
+    await pollRuns();
+    renderDetail(true);
+  } catch (err) {
+    alert('删除请求失败');
+  }
+}
+
+async function batchDeleteSelected(ids) {
+  try {
+    const res = await fetch('/api/runs/batch-delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ run_ids: ids }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || '批量删除失败');
+      return;
+    }
+    state.selectedIds.clear();
+    state.selectMode = false;
+    if (state.selectedId && (data.deleted || []).includes(state.selectedId)) {
+      state.selectedId = null;
+      resetDetailView();
+    }
+    await pollRuns();
+    renderDetail(true);
+  } catch (err) {
+    alert('批量删除请求失败');
+  }
+}
+
+async function clearAllHistory() {
+  const deletableCount = state.runs.filter(r => r.status !== 'running').length;
+  if (deletableCount === 0) {
+    alert('当前没有可清空的已结束历史记录。');
+    return;
+  }
+  if (!confirm(`确定清空所有 ${deletableCount} 条已结束的历史任务吗？（进行中的任务会自动保留）`)) return;
+  try {
+    const res = await fetch('/api/runs/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scope: 'finished' }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || '清空失败');
+      return;
+    }
+    state.selectedIds.clear();
+    state.selectMode = false;
+    state.selectedId = null;
+    resetDetailView();
+    await pollRuns();
+    renderDetail(true);
+  } catch (err) {
+    alert('清空请求失败');
+  }
 }
 
 function renderDetail(forceLog = false) {
@@ -631,6 +938,19 @@ async function fetchLog(runId) {
     const box = document.getElementById('console-log');
     if (!box) return;
     const text = data.text || '（模型正在初始化，暂无输出…）';
+    const hint = document.getElementById('log-hint');
+    if (hint) {
+      if (data.status === 'running' && text.includes('Reconnecting...')) {
+        hint.textContent = '检测到 VPN 网络重连，Codex 会自动恢复，请耐心等待';
+        hint.classList.add('warn');
+      } else if (data.status === 'running') {
+        hint.textContent = '每秒自动刷新';
+        hint.classList.remove('warn');
+      } else {
+        hint.textContent = '已定格';
+        hint.classList.remove('warn');
+      }
+    }
     if (state.lastLogRunId !== runId || state.lastLogText !== text) {
       box.textContent = text;
       state.lastLogRunId = runId;
@@ -681,6 +1001,16 @@ document.getElementById('autoscroll-btn').onclick = function() {
   state.autoScroll = !state.autoScroll;
   this.classList.toggle('on', state.autoScroll);
   this.textContent = `日志自动滚动: ${state.autoScroll ? '开' : '关'}`;
+};
+
+document.getElementById('select-mode-btn').onclick = () => {
+  state.selectMode = !state.selectMode;
+  if (!state.selectMode) state.selectedIds.clear();
+  renderSidebar();
+};
+
+document.getElementById('clear-all-btn').onclick = () => {
+  clearAllHistory();
 };
 
 document.getElementById('refresh-btn').onclick = () => {
@@ -767,6 +1097,52 @@ def make_handler(state: MonitorState) -> type[http.server.BaseHTTPRequestHandler
                 self._send_json(code, payload)
                 return
 
+            self._send_json(404, {"error": "not found"})
+
+        def _read_json_body(self) -> dict[str, Any]:
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+            except ValueError:
+                return {}
+            if length <= 0 or length > 1024 * 1024:
+                return {}
+            try:
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                parsed = json.loads(raw)
+                return parsed if isinstance(parsed, dict) else {}
+            except (OSError, ValueError):
+                return {}
+
+        def do_DELETE(self) -> None:  # noqa: N802
+            parsed = urllib.parse.urlparse(self.path)
+            path = parsed.path
+            if path.startswith("/api/runs/") and not path.endswith("/log"):
+                run_id = urllib.parse.unquote(path[len("/api/runs/") :])
+                code, payload = delete_run(run_id)
+                self._send_json(code, payload)
+                return
+            self._send_json(404, {"error": "not found"})
+
+        def do_POST(self) -> None:  # noqa: N802
+            parsed = urllib.parse.urlparse(self.path)
+            path = parsed.path
+            if path == "/api/runs/batch-delete":
+                body = self._read_json_body()
+                run_ids = body.get("run_ids")
+                if not isinstance(run_ids, list):
+                    self._send_json(400, {"error": "run_ids must be a list"})
+                    return
+                code, payload = batch_delete_runs(run_ids)
+                self._send_json(code, payload)
+                return
+            if path == "/api/runs/clear":
+                body = self._read_json_body()
+                scope = str(body.get("scope") or "finished")
+                if scope not in ("finished", "error"):
+                    scope = "finished"
+                code, payload = clear_finished_runs(scope)
+                self._send_json(code, payload)
+                return
             self._send_json(404, {"error": "not found"})
 
     return Handler
