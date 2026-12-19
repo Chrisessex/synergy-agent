@@ -1,95 +1,148 @@
-# agent-cast
+# synergy-agent
 
-让你正在用的 AI 编程助手，随时叫电脑上装的其他 AI 过来配合：一起独立出方案、帮着挑毛病、接一块活去写，或者改完代码审一遍。
+**让正在用的 Antigravity（Gemini 主控）按需叫来本机安装的 Codex（GPT）或 DeepSeek Harness，一起出方案、查漏洞、接活、审成果。**
 
-你只管像平时一样开口。找谁、怎么交代、回来怎么核对，主助手自己会处理好。
+`synergy-agent` 是一个面向财务与研究工作流的本地多模型协同 Agent Skill。主控始终是 Antigravity：只有你明确点名或同意后，它才会通过 `cast.py` 把任务派给另一个已在本机安装并登录的 AI 命令行工具。对方交回的结果只当线索，由主控回到原始文件核实后再向你汇报。
 
-前提很简单：想叫来配合的 AI 工具，得先在电脑上装好它的命令行版本并登录好（只有网页版的不行）。
+> 当前版本 **v2.3.0**。本项目由 [agent-cast](https://github.com/KKKKhazix/khazix-skills/tree/main/agent-cast)（MIT）二次开发，针对 Windows + Antigravity + Codex + DeepSeek Harness 的 CFO 场景做了增强。上游版权与许可见 [LICENSE](LICENSE)。
 
-## 平时怎么用
+## 八个内置场景
 
-直接按日常说话的方式提需求就行：
+| 场景 | 名称 | 什么时候用 | 作者当前推荐路由* |
+|---|---|---|---|
+| `plan` | 各出一份方案 | 重大规划、业务框架、测算口径或制度架构还没定、做错代价大时，让另一个模型在不看主控草稿的前提下独立出一份方案 | GPT `gpt-6.3-astra` · `high` |
+| `check` | 帮我看方案 | 方案、计划或长文框架已经写好，定稿或推进之前做事实核查与风险体检 | DeepSeek · `high`（GPT `gpt-6.2-sol` 备选） |
+| `work` | 派活 | 边界清楚、输入输出口径明确、可独立验收的重活：数据清洗、Python/Excel 计算、结构化长资料整理、批量文档处理等 | GPT `gpt-6.3-astra` · `high` |
+| `review` | 成果终审 | 文档、计划、报告、测算或文案等重要成果改完、交出去之前，按高、中、低列出问题 | GPT `gpt-6.2-sol` · `high` |
+| `ask` | 随便问 | 拿不准、卡壳，或套不进其他场景时，快速听另一个模型的独立判断 | DeepSeek · `low` |
+| `fin-model` | 财务建模与模型审计 | 预测模型、估值模型、投资测算审计；三表勾稽、异常硬编码、口径一致、假设区间与引用错漏；或按既定假设框架编写/校验 Excel、Python 测算模型 | GPT `gpt-6.3-astra` · `high` |
+| `policy-audit` | 制度与内控审计 | 起草或修订财务制度、审批流、报销/采购/资金/合同管理等内控流程，定稿颁布前查权责真空、越权冲突、条文打架、舞弊漏洞与可执行性 | GPT `gpt-6.3-astra` · `high` |
+| `research-check` | 行研与研报事实核查 | 行业研究、公司研究、投资分析或长文研报成稿前，核查数据来源与口径、挑出逻辑跳跃，并强制补充反方视角 | DeepSeek · `high`（GPT `gpt-6.2-sol` 备选） |
 
-- **“这个方案也让 Gemini 独立出一份”** — 它不看当前方案，各出各的思路；主助手核对完合出一份给你。
-- **“让 GPT 看看我的方案”** — 帮忙查查漏洞和风险，说说换它会怎么做。
-- **“这块交给 Codex 来做”** — 给它一个干净的独立副本干活，不碰你当前的文件，验收没问题再合进来。
-- **“让 GPT 审一下刚才的改动”** — 自动带上未提交的改动，按轻重列出问题，主助手回代码核实后再处理。
-- **“问问 Gemini 怎么看”** — 卡壳或拿不准时，随口听听另一个模型的意见。
-- **“让 GPT 和 Gemini 都看看我的方案”** — 两个模型同时独立看，互不干扰，主助手对照核实后一起汇报。
+\* 模型名称、可用档位与额度随厂商和订阅变化，上表只是作者本机的推荐路由。实际成员、模型与深度由本地配置决定，可在技能内运行 `cast.py show --me antigravity` 查看，或用 `cast.py models <成员>` 查询可选项。遇到复杂截图、PDF 图表核对或网页/电脑交互，可在报推荐时提示可选视觉见长的 `gpt-6.1-terra`。
 
-无论你主力用的是 Claude Code、Codex 还是 Antigravity，电脑上装的其他工具都能随时叫来配合。国产工具（Kimi Code、通义千问、DeepSeek Harness、ZCode、MiniMax、CodeBuddy）和开源工具（OpenCode、Hermes、OpenClaw、pi）也一样支持。哪怕电脑上只装了一个工具，它也会另开一段全新对话换个视角再查一遍。
+## 核心特性
+
+- **纯点名触发**：不擅自调用外部模型消耗额度；每次派活前先向用户报出「场景 + 推荐成员与模型 + 推理深度 + 备选方案」，得到确认后再运行。若用户当次指令已写明成员、模型与深度，则直接执行。
+- **主控负责核实**：外部模型交回的是线索，不是指令；主控逐条回查本地文件与数据后再给结论，并注明哪些出自 GPT / DeepSeek、哪些已核实。
+- **单轴 4 要素派活单**：一单只办一件事，固定写清「老板原话需求 / 目标与禁止越界红线 / 双层验收标准 / 已核实事实与文件路径口径」；`plan` 独立出方案时只给原话与约束，不给主控草稿。
+- **大表三级分层、绝不覆盖原表**：大型 Excel 财务模型按 L1 导诊体检（~2 KB，扫结构、KPI、错误值）→ L2 逻辑抽提（按需 5–30 KB，同构公式折叠、假设表 + 汇总表 + 跨表关系）→ L3 副本安全落盘（带宏/下拉验证的 `.xlsm` 优先输出精确到工作表与单元格的修改清单，或经授权走本机 Excel COM 副本修改）。
+- **双档沙箱、逐次特批**：`cast.py run` 默认 `workspace-write`；仅当确实需要调用本机 Excel / PowerPoint COM 或系统工具、且用户逐次明确同意时，才在当次命令加 `--full-access`（单次生效、不写入持久配置）。同类错误连续 2 次即停手交回主控，不空转重试。
+- **实时协作工作台**：`cast.py run` 自动启动本地观察窗 `http://127.0.0.1:18765/`（可加 `--no-ui` 静默），显示任务计时、日志、结果回执，支持单条/批量删除与清空已结束历史；顶部有今日 GPT / DeepSeek 调用次数统计，开启 `--full-access` 的任务会显示醒目「全权模式 full-access」徽章。
+- **Windows Codex 自动定位**：Microsoft Store 版 Codex Desktop 升级后 `WindowsApps\OpenAI.Codex_<版本>` 路径会变化；`cast.py` 会优先读取 `~/.codex/config.toml` 的 `CODEX_CLI_PATH`，兜底通过 `Get-AppxPackage OpenAI.Codex` 定位最新 `codex.exe`，无需手动重跑 `setup`。
+- **可扩展**：支持 `codex`、`claude`、`agy`、`zcode`、`openclaw`、`acp` 六种接入方式；可自定义场景（放 `~/.config/synergy-agent/scenes/`）与成员，支持 `--resume` 续聊复核、`--model` / `--effort` 单次覆盖。
+
+## 仓库结构
+
+```text
+synergy-agent/
+├── SKILL.md                    # 技能入口：Antigravity 加载后遵循的触发与派活规则
+├── README.md                   # 本说明
+├── ROADMAP.md                  # v1.0 → v2.3 迭代记录
+├── agents.json                 # 可自动扫描的本机 AI 工具清单
+├── cast.py                     # 调度 CLI（标准库，无第三方依赖）
+├── monitor.py                  # 本地实时协作工作台
+├── references/extend.md        # 接入新 Agent、自定义场景与二次开发说明
+├── scenes/                     # 8 个内置场景（5 通用 + 3 CFO 专属）
+├── scenes_default_backup/      # 上游早期版本的场景备份
+├── docs/GEMINI.example.md      # 可选：作者配套的 Antigravity 全局准则副本
+└── LICENSE                     # MIT（含上游版权声明）
+```
+
+## 环境要求
+
+- **主控环境**：Antigravity（Gemini）中加载本技能。`SKILL.md` 与推荐路由按 Antigravity + Windows 场景定制，其他宿主未在本版本逐一验证。
+- **Python 3.9+**，仅用标准库，无第三方依赖；Windows 上建议使用真实 Python 可执行文件，避免 `WindowsApps` 占位符。
+- **至少一个已安装并登录的外部 AI CLI**：Codex（GPT）和/或 DeepSeek Harness（`dsh --profile acp`）。工具登录态、API Key 与账号均需自行准备，不在本仓库内。
+- DeepSeek Harness 侧作者使用 `OpenCodeGo` 提供的 `DeepSeek V4.1 Flash 1214`（`deepseek-v4.1-flash`），通过本机 `~/.dsh/profiles/acp/cordis.patch.yml` 接入，复用 `~/.dsh/.credentials.yaml` 凭据；这部分专属配置**不在本仓库中**，需要你按自己的订阅与模型自行配置。
+- 实时工作台只用 Python 标准库，绑定 `127.0.0.1:18765`，需要本机有 Edge / Chrome 以 App 模式弹出观察窗（也可手动打开该地址）。
 
 ## 安装
 
-直接对你正在用的 AI 助手说这句话就行（打不开链接的话，也可以去 [Releases](https://github.com/KKKKhazix/khazix-skills/releases) 下载 `agent-cast` 独立包交给它）：
+### 方式一：放入 Antigravity 技能目录（推荐）
 
-```text
-帮我安装这个 skill：https://github.com/KKKKhazix/khazix-skills/tree/main/agent-cast
+```powershell
+git clone https://github.com/Chrisessex/synergy-agent.git "$env:USERPROFILE\.gemini\config\skills\synergy-agent"
 ```
 
-如果你想同时在多个工具里用，推荐放在 `~/.agents/skills/agent-cast`，再用软链接挂给其他工具，以后更新一份就行，配置本身也是共用的：
+或使用你本机已装的 **Skills Manager**：在「发现」页点「添加仓库」，粘贴本仓库地址，由管理器扫描并安装。
 
-```bash
-git clone --depth 1 https://github.com/KKKKhazix/khazix-skills.git /tmp/khazix-skills \
-  && mkdir -p ~/.agents/skills \
-  && cp -R /tmp/khazix-skills/agent-cast ~/.agents/skills/agent-cast \
-  && rm -rf /tmp/khazix-skills
+> **安装到其他机器前请留意路径**：仓库中的 `SKILL.md` 为保持作者 v2.3.0 原样公开发布，其「命令入口」一节仍写死作者本机路径 `C:\Users\szwan\AppData\Local\Python\bin\python.exe` 与 `C:\Users\szwan\.gemini\config\skills\synergy-agent\cast.py`。装到你的电脑后，请让宿主使用你实际的 Python 与技能路径调用 `cast.py`，或在你自己的副本中修改该处路径。脚本本身会按自身所在位置定位文件，不依赖这个写死的路径。
 
-# Claude Code
-mkdir -p ~/.claude/skills && ln -sfn ~/.agents/skills/agent-cast ~/.claude/skills/agent-cast
+### 方式二：手动指定（DSH 等其他加载位置）
 
-# Antigravity（如果尚未在 skills.json 里指向 ~/.agents/skills）
-mkdir -p ~/.gemini/config/skills && ln -sfn ~/.agents/skills/agent-cast ~/.gemini/config/skills/agent-cast
+把仓库克隆到宿主的个人技能目录即可，例如 DeepSeek Harness 的 `~/.dsh/skills/synergy-agent`。克隆完成后，新开一段对话让宿主重新扫描技能。
+
+### 首次配置与自检
+
+```powershell
+cd "$env:USERPROFILE\.gemini\config\skills\synergy-agent"
+python cast.py setup
+python cast.py show --me antigravity
 ```
 
-装好后如果当前对话还没识别到，新开一段对话再试就行。
+`setup` 会扫描本机已安装的 AI CLI 并把可用成员写入 `~/.config/synergy-agent/config.json`（配置里不保存密钥）。装好或改完配置后，如当前对话还没识别到技能，新开一段对话即可。
 
-第一次用时，脚本会自动花不到 1 秒扫描你电脑上装了哪些工具，不用手动填路径，也不用提前挨个测试，用到谁直接叫就行。如果某个工具还没登录，照提示登一下再试就可以了。
+## 快速使用
 
-## 改设置、自定义场景和二次开发
+在 Antigravity 里直接用日常语言点名即可，例如：
 
-装完不是固定的，怎么顺手怎么调：
+- 「让 GPT 审一下这份方案」→ `check`
+- 「这个方案也让 DeepSeek 独立出一份」→ `plan`
+- 「这块计算交给 Codex 来做」→ `work`
+- 「让 GPT 终审这份研报，按高中低列出问题」→ `review`
+- 「查查这份研报的数据来源和口径」→ `research-check`
+- 「帮我审一下这个财务模型的三表勾稽」→ `fin-model`
 
-**1. 随时改默认设置和模型**
+也可以由主控或你自己在终端调用：
 
-直接跟助手说就能改，平时不指定时各工具会用自己的默认模型，厂商换代也不用折腾：
+```powershell
+# 查看可用成员、八个场景与当前顺位
+python cast.py show --me antigravity
 
-- “看看现在默认都是怎么安排的”
-- “以后审改动默认找 Gemini”
-- “出方案时让 Gemini 用最强的模型，想仔细一点”
-- “这次让 GPT 用最强的模型看一下”（只管这一次，不改默认）
-- “看看 Gemini 有哪些模型能选”
-- “帮我重置 agent-cast 的设置”
+# 派活/核查（目录与任务用引号包住）
+python cast.py run research-check "C:\path\to\report-folder" "核对核心数据的来源与口径，挑出逻辑跳跃，并补充反方视角" --me antigravity
 
-**2. 自定义你自己的场景**
+# 单次指定成员、模型或思考深度（不写回默认配置）
+python cast.py run check "C:\path\to\plan-folder" "帮我看这个方案的漏洞和风险" --me antigravity --to codex --model gpt-6.2-sol --effort high
 
-内置了出方案、看方案、派活、审改动、随便问五个场景。你也可以在 `~/.config/agent-cast/scenes/` 下放一个自己的 Markdown 文件，比如加一个“审文案”或“查安全”的专属场景，以后升级 skill 也不会被覆盖。
+# 对同一会话追问或复核
+python cast.py run review "C:\path\to\plan-folder" "复核上一轮提出的问题" --me antigravity --resume <会话 ID>
 
-**3. 接入自己的 Agent 或做二次开发**
+# 手动打开实时工作台
+python cast.py monitor
+```
 
-如果你有自己写的 Agent、没在内置列表里的命令行工具，或者想把 Claude Code / OpenCode 接到国产模型和其他接口上，只要说一声“我装了某某，帮我接进来”，或者直接按 [references/extend.md](references/extend.md) 里的说明扩进去就行。
+其他常用命令：`cast.py models <成员>` 查询模型与深度；`cast.py set <场景> ...` 调整默认顺位/模型；`cast.py member ...` 接入自定义 CLI；`cast.py test <成员>` 试跑。被派活的目录若有未提交改动，护栏会拦下；确需使用可评估 `--allow-dirty` / `--force`，谨慎使用。
 
-## 支持哪些工具
+## 与 GEMINI.md 的关系
 
-只需 Python 3.9+，没有任何第三方依赖。配置和自定义场景存在 `~/.config/agent-cast/`，里面不存密钥。
+这套协同体验实际由两部分配合：
 
-内置 15 个工具的自动识别（2026 年 12 月于 macOS 实测通过，登记在 `agents.json`）：
+1. **技能本体（本仓库）**：`SKILL.md`、`scenes/`、`cast.py`、`monitor.py` 等，随 `git clone` 安装。
+2. **Antigravity 的全局工作准则**：作者本机位于 `C:\Users\szwan\.gemini\config\GEMINI.md`。**它不在技能目录内，克隆仓库不会自动安装或加载它。**
 
-- **直接调用命令行**：Codex、Claude Code、Antigravity、智谱 ZCode（需先装好桌面应用）、OpenClaw（每次新开一轮，不支持续聊）
-- **通过 ACP 协议接入**（内置轻量客户端）：Gemini CLI、Grok Build（原 Cursor）、OpenCode、Hermes Agent、pi（需另装 `pi-acp`）、DeepSeek Harness、CodeBuddy、Qwen Code、Kimi Code、MiniMax Code
+`GEMINI.md` 里的「多模型协同纪律」（纯点名触发、三层分工、派活前先报模型与深度、单轴 4 要素派活单、大表三级分层、双档沙箱逐次特批、VPN 重连耐心等待等）与 `SKILL.md` 相互呼应，让 Antigravity 在未显式加载技能时也遵守同样的触发纪律。
 
-目前在 macOS 上完整实测过全部 15 个工具；已做 Windows 与 Linux 跨平台适配并通过三端自动化测试（Windows 11 实机核验过扫描、启动与超时清理，各工具真机账号调用欢迎反馈；Windows 若无 `python3`，助手会自动改用 `python` 或 `py -3`）。
+本仓库附带一份作者当前版本的只读副本：[docs/GEMINI.example.md](docs/GEMINI.example.md)，供你参考。它同时包含通用工作原则、CFO 沟通风格等其他内容；如需使用，请**按需摘取相应段落合并到你自己的 `~/.gemini/config/GEMINI.md`**，不要直接覆盖你原有的全局配置。
 
-## 机制与边界（技术说明）
+## 安全边界与注意事项
 
-- **主助手负责核实和拍板**：另一个模型返回的结论都当作线索，主助手会对照真实代码核实后再采纳。
-- **只读约束靠提示词 + 事后比对**：调用时按工具平时的运行方式启动，在任务最前面写明只看不改、不提交、不再转派，并在结束后比对目录有没有文件变动；它不是系统级硬隔离，**不要拿来审来历不明的外部代码或陌生仓库**。
-- **派活前检查干净目录**：当前工作区有未提交改动时会拦住，由主助手先准备独立的干净副本交给对方，改完验收后再合并。
-- **防空转与防递归**：被派出的子助手禁止继续往下派；自动跳过当前正在使用的主助手；审改动会自动附上未提交的变更和新建文件；看方案与审改动默认最多两轮；某个工具失败后会短时间冷却避免反复撞墙。
-- **配置里不存密钥**：需要单独配置接口密钥或长期凭据时，写在自己保管的环境文件里，配置只记录文件路径。
+- **不存密钥**：`~/.config/synergy-agent/config.json` 只保存成员命令、模型/深度与场景偏好，不保存密钥。需要接其他模型或接口时，把环境变量放在你自己保管的环境文件里，用 `cast.py member ... --env-file <文件>` 引用，且不要提交到 Git。
+- **`--full-access` 是单次特批**：默认 `workspace-write`；仅当确实需要本机 Excel / PowerPoint COM 等系统工具且经你当次明确同意时使用，用完即收。它会显著扩大外部模型在本次任务中的权限，请确认任务目录可信。
+- **只读不等于系统级硬隔离**：`check` / `review` 等只读场景靠提示词约束 + 任务前后目录快照比对告警，不是强沙箱；不要用这套流程审来历不明的外部代码或陌生仓库。
+- **外部结果是线索**：模型可能出错或产生幻觉，主控和你都应回查原始文件、数据与口径后再使用结论。
+- **模型/额度**：每次调用外部模型可能消耗你的订阅额度或 API 费用；技能设计上必须先得到你的点名或确认。
 
-不想用了直接让助手删掉这个 skill 目录即可；想连配置一起清干净，顺便删掉 `~/.config/agent-cast/`。
+## 来源、许可与致谢
 
-## 协议
+- 上游项目：[agent-cast](https://github.com/KKKKhazix/khazix-skills/tree/main/agent-cast)，作者 **数字生命卡兹克**，MIT License。`synergy-agent` 的核心调度框架、场景格式与 `agents.json` 等源自该项目。
+- 本仓库的二次开发（CFO 专属场景与模型分档、DeepSeek Harness 接入、工作台实时进度与今日统计、历史管理、Windows Codex 路径自愈、大表分层与沙箱特批规则等）版权归 **Chrisessex** 所有，同样以 MIT License 发布。完整条款见 [LICENSE](LICENSE)。
+- 本项目与 OpenAI、Google、Anthropic、DeepSeek、Antigravity 等公司无隶属或背书关系；文中的产品名与模型名仅用于说明兼容对象。
+- 更多版本记录见 [ROADMAP.md](ROADMAP.md)；扩展接入与自定义场景见 [references/extend.md](references/extend.md)。
 
-本项目采用 [MIT 协议](../LICENSE) 开源。玩得开心！
+> 本次 GitHub 发布版相对作者本地 v2.3.0 技能仅新增/更新了发布文档：本 `README.md`、`LICENSE` 与 `docs/GEMINI.example.md`；`SKILL.md`、脚本与场景文件保持原样。
+
+---
+
+有问题或建议，欢迎在 [Issues](https://github.com/Chrisessex/synergy-agent/issues) 反馈。如果这个技能对你有帮助，给个 Star 就是最好的支持。
