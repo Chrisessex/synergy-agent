@@ -4,7 +4,9 @@
 
 `synergy-agent` 是一个面向财务与研究工作流的本地多模型协同 Agent Skill。主控始终是 Antigravity：只有你明确点名或同意后，它才会通过 `cast.py` 把任务派给另一个已在本机安装并登录的 AI 命令行工具。对方交回的结果只当线索，由主控回到原始文件核实后再向你汇报。
 
-> 当前版本 **v2.3.0**。本项目由 [agent-cast](https://github.com/KKKKhazix/khazix-skills/tree/main/agent-cast)（MIT）二次开发，针对 Windows + Antigravity + Codex + DeepSeek Harness 的 CFO 场景做了增强。上游版权与许可见 [LICENSE](LICENSE)。
+> 当前版本 **v2.3.1**。本项目由 [agent-cast](https://github.com/KKKKhazix/khazix-skills/tree/main/agent-cast)（MIT）二次开发，针对 Windows + Antigravity + Codex + DeepSeek Harness 的 CFO 场景做了增强。上游版权与许可见 [LICENSE](LICENSE)。
+>
+> **v2.3.1 权限提醒**：默认以完全权限、免审批调用外部模型，仅在可信任务目录使用；高敏任务可单次加 `--sandbox` 收紧 Codex 沙箱（DSH ACP 不受该开关影响，详见下方「安全边界与注意事项」）。
 
 ## 八个内置场景
 
@@ -27,8 +29,8 @@
 - **主控负责核实**：外部模型交回的是线索，不是指令；主控逐条回查本地文件与数据后再给结论，并注明哪些出自 GPT / DeepSeek、哪些已核实。
 - **单轴 4 要素派活单**：一单只办一件事，固定写清「老板原话需求 / 目标与禁止越界红线 / 双层验收标准 / 已核实事实与文件路径口径」；`plan` 独立出方案时只给原话与约束，不给主控草稿。
 - **大表三级分层、绝不覆盖原表**：大型 Excel 财务模型按 L1 导诊体检（~2 KB，扫结构、KPI、错误值）→ L2 逻辑抽提（按需 5–30 KB，同构公式折叠、假设表 + 汇总表 + 跨表关系）→ L3 副本安全落盘（带宏/下拉验证的 `.xlsm` 优先输出精确到工作表与单元格的修改清单，或经授权走本机 Excel COM 副本修改）。
-- **双档沙箱、逐次特批**：`cast.py run` 默认 `workspace-write`；仅当确实需要调用本机 Excel / PowerPoint COM 或系统工具、且用户逐次明确同意时，才在当次命令加 `--full-access`（单次生效、不写入持久配置）。同类错误连续 2 次即停手交回主控，不空转重试。
-- **实时协作工作台**：`cast.py run` 自动启动本地观察窗 `http://127.0.0.1:18765/`（可加 `--no-ui` 静默），显示任务计时、日志、结果回执，支持单条/批量删除与清空已结束历史；顶部有今日 GPT / DeepSeek 调用次数统计，开启 `--full-access` 的任务会显示醒目「全权模式 full-access」徽章。
+- **默认完全权限免审批，可单次收紧 Codex 沙箱**：`cast.py run` 默认让 Codex 以 `danger-full-access` + `approval_policy="never"` 运行，DeepSeek Harness（ACP）遇到权限请求优先 `allow_always`、兜底 `allow_once`，避免中途因沙箱或审批弹窗卡住。高敏任务可在当次命令加 `--sandbox`，把 **Codex** 沙箱收紧为 `workspace-write`（审批策略仍为 `never`；DSH ACP 不受该开关影响），不写入持久配置。默认完全权限会显著扩大外部模型权限，请只在可信任务目录使用；同类错误连续 2 次即停手交回主控，不空转重试。
+- **实时协作工作台**：`cast.py run` 自动启动本地观察窗 `http://127.0.0.1:18765/`（可加 `--no-ui` 静默），显示任务计时、日志、结果回执，支持单条/批量删除与清空已结束历史；顶部有今日 GPT / DeepSeek 调用次数统计。v2.3.1 起默认任务详情显示「全权免审批」徽章，单次加 `--sandbox` 的任务显示「安全沙箱 workspace-write」徽章（按本次命令模式标注，不代表 DSH ACP 被收紧）。
 - **Windows Codex 自动定位**：Microsoft Store 版 Codex Desktop 升级后 `WindowsApps\OpenAI.Codex_<版本>` 路径会变化；`cast.py` 会优先读取 `~/.codex/config.toml` 的 `CODEX_CLI_PATH`，兜底通过 `Get-AppxPackage OpenAI.Codex` 定位最新 `codex.exe`，无需手动重跑 `setup`。
 - **可扩展**：支持 `codex`、`claude`、`agy`、`zcode`、`openclaw`、`acp` 六种接入方式；可自定义场景（放 `~/.config/synergy-agent/scenes/`）与成员，支持 `--resume` 续聊复核、`--model` / `--effort` 单次覆盖。
 
@@ -38,7 +40,7 @@
 synergy-agent/
 ├── SKILL.md                    # 技能入口：Antigravity 加载后遵循的触发与派活规则
 ├── README.md                   # 本说明
-├── ROADMAP.md                  # v1.0 → v2.3 迭代记录
+├── ROADMAP.md                  # v1.0 → v2.3.1 迭代记录
 ├── agents.json                 # 可自动扫描的本机 AI 工具清单
 ├── cast.py                     # 调度 CLI（标准库，无第三方依赖）
 ├── monitor.py                  # 本地实时协作工作台
@@ -67,7 +69,7 @@ git clone https://github.com/Chrisessex/synergy-agent.git "$env:USERPROFILE\.gem
 
 或使用你本机已装的 **Skills Manager**：在「发现」页点「添加仓库」，粘贴本仓库地址，由管理器扫描并安装。
 
-> **安装到其他机器前请留意路径**：仓库中的 `SKILL.md` 为保持作者 v2.3.0 原样公开发布，其「命令入口」一节仍写死作者本机路径 `C:\Users\szwan\AppData\Local\Python\bin\python.exe` 与 `C:\Users\szwan\.gemini\config\skills\synergy-agent\cast.py`。装到你的电脑后，请让宿主使用你实际的 Python 与技能路径调用 `cast.py`，或在你自己的副本中修改该处路径。脚本本身会按自身所在位置定位文件，不依赖这个写死的路径。
+> **安装到其他机器前请留意路径**：仓库中的 `SKILL.md` 为保持作者 v2.3.1 原样公开发布，其「命令入口」一节仍写死作者本机路径 `C:\Users\szwan\AppData\Local\Python\bin\python.exe` 与 `C:\Users\szwan\.gemini\config\skills\synergy-agent\cast.py`。装到你的电脑后，请让宿主使用你实际的 Python 与技能路径调用 `cast.py`，或在你自己的副本中修改该处路径。脚本本身会按自身所在位置定位文件，不依赖这个写死的路径。
 
 ### 方式二：手动指定（DSH 等其他加载位置）
 
@@ -106,6 +108,9 @@ python cast.py run research-check "C:\path\to\report-folder" "核对核心数据
 # 单次指定成员、模型或思考深度（不写回默认配置）
 python cast.py run check "C:\path\to\plan-folder" "帮我看这个方案的漏洞和风险" --me antigravity --to codex --model gpt-6.2-sol --effort high
 
+# 高敏任务单次收紧 Codex 沙箱（审批策略仍为 never；DSH ACP 不受影响）
+python cast.py run work "C:\path\to\sensitive-folder" "任务描述" --me antigravity --sandbox
+
 # 对同一会话追问或复核
 python cast.py run review "C:\path\to\plan-folder" "复核上一轮提出的问题" --me antigravity --resume <会话 ID>
 
@@ -122,14 +127,15 @@ python cast.py monitor
 1. **技能本体（本仓库）**：`SKILL.md`、`scenes/`、`cast.py`、`monitor.py` 等，随 `git clone` 安装。
 2. **Antigravity 的全局工作准则**：作者本机位于 `C:\Users\szwan\.gemini\config\GEMINI.md`。**它不在技能目录内，克隆仓库不会自动安装或加载它。**
 
-`GEMINI.md` 里的「多模型协同纪律」（纯点名触发、三层分工、派活前先报模型与深度、单轴 4 要素派活单、大表三级分层、双档沙箱逐次特批、VPN 重连耐心等待等）与 `SKILL.md` 相互呼应，让 Antigravity 在未显式加载技能时也遵守同样的触发纪律。
+`GEMINI.md` 里的「多模型协同纪律」（纯点名触发、三层分工、派活前先报模型与深度、单轴 4 要素派活单、大表三级分层、默认完全权限免审批与 `--sandbox` 单次收紧 Codex 沙箱、VPN 重连耐心等待等）与 `SKILL.md` 相互呼应，让 Antigravity 在未显式加载技能时也遵守同样的触发纪律。
 
 本仓库附带一份作者当前版本的只读副本：[docs/GEMINI.example.md](docs/GEMINI.example.md)，供你参考。它同时包含通用工作原则、CFO 沟通风格等其他内容；如需使用，请**按需摘取相应段落合并到你自己的 `~/.gemini/config/GEMINI.md`**，不要直接覆盖你原有的全局配置。
 
 ## 安全边界与注意事项
 
 - **不存密钥**：`~/.config/synergy-agent/config.json` 只保存成员命令、模型/深度与场景偏好，不保存密钥。需要接其他模型或接口时，把环境变量放在你自己保管的环境文件里，用 `cast.py member ... --env-file <文件>` 引用，且不要提交到 Git。
-- **`--full-access` 是单次特批**：默认 `workspace-write`；仅当确实需要本机 Excel / PowerPoint COM 等系统工具且经你当次明确同意时使用，用完即收。它会显著扩大外部模型在本次任务中的权限，请确认任务目录可信。
+- **默认完全权限免审批，权限范围明显扩大**：`cast.py run` 默认让 Codex 使用 `danger-full-access` + `approval_policy="never"`，DeepSeek Harness（ACP）遇到权限请求也会自动选择允许（优先 `allow_always`、兜底 `allow_once`）。请只在可信任务目录使用，并依靠 L3「绝不覆盖原表」铁律与只读场景的改动护栏控制数据风险。
+- **`--sandbox` 只收紧 Codex 沙箱，不是系统级硬隔离**：单次加 `--sandbox` 可把 Codex 切回 `workspace-write`（审批策略仍为 `never`，不写入持久配置）；DSH ACP 不受该开关影响，仍自动放行权限请求。工作台显示「安全沙箱 workspace-write」仅按本次命令模式标注。
 - **只读不等于系统级硬隔离**：`check` / `review` 等只读场景靠提示词约束 + 任务前后目录快照比对告警，不是强沙箱；不要用这套流程审来历不明的外部代码或陌生仓库。
 - **外部结果是线索**：模型可能出错或产生幻觉，主控和你都应回查原始文件、数据与口径后再使用结论。
 - **模型/额度**：每次调用外部模型可能消耗你的订阅额度或 API 费用；技能设计上必须先得到你的点名或确认。
@@ -141,7 +147,7 @@ python cast.py monitor
 - 本项目与 OpenAI、Google、Anthropic、DeepSeek、Antigravity 等公司无隶属或背书关系；文中的产品名与模型名仅用于说明兼容对象。
 - 更多版本记录见 [ROADMAP.md](ROADMAP.md)；扩展接入与自定义场景见 [references/extend.md](references/extend.md)。
 
-> 本次 GitHub 发布版相对作者本地 v2.3.0 技能仅新增/更新了发布文档：本 `README.md`、`LICENSE` 与 `docs/GEMINI.example.md`；`SKILL.md`、脚本与场景文件保持原样。
+> **v2.3.1 发布说明**：本版合并本地 v2.3.1 功能更新并同步 GitHub 发布文档——Codex 默认 `danger-full-access` + `approval_policy="never"`、DSH ACP 优先 `allow_always`，保留 `--sandbox` 单次收紧 Codex 沙箱；`README.md`、`ROADMAP.md`、`SKILL.md`、`docs/GEMINI.example.md`、`cast.py`、`monitor.py` 与 `scenes/work.md` 已统一口径。权限边界与数据安全提醒务必按上文「安全边界与注意事项」执行。
 
 ---
 

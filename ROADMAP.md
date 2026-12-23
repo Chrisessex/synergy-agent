@@ -13,7 +13,7 @@
 
 - **Codex 免审批与完全权限**：`cast.py` 在 `call_codex()` 中默认传入 `-c sandbox_mode="danger-full-access"` 与 `-c approval_policy="never"`，避免非交互 `codex exec` 因沙箱或审批弹窗卡住报错；**不修改用户桌面端 `~/.codex/config.toml`**。
 - **DSH ACP 优先永久放行**：`call_acp()` 处理 `session/request_permission` 时优先选择 `allow_always`，再兜底 `allow_once`。
-- **保留可选收紧开关 `--sandbox`**：高敏任务如需临时收紧回安全沙箱 `workspace-write`，单次传 `--sandbox` 即可；工作台详情徽章同步更新为 `全权免审批` / `安全沙箱 workspace-write`。
+- **保留兼容 `--full-access` 与可选收紧开关 `--sandbox`**：`--full-access` 仍被接受但不再需要显式传入，默认即完全权限；高敏任务如需临时收紧，可在当次命令传 `--sandbox`，将 **Codex** 沙箱切回 `workspace-write`（`approval_policy` 仍为 `never`，不写入持久配置）。DSH ACP 不受 `--sandbox` 影响，仍自动放行权限请求；工作台详情徽章同步更新为 `全权免审批` / `安全沙箱 workspace-write`（后者按本次命令模式标注）。
 
 ---
 
